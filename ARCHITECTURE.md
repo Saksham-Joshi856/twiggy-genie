@@ -1,5 +1,39 @@
 # How a cart becomes an order
 
+## Implemented in Phase 1A
+
+The current application stops at catalogue search. It uses one Next.js App
+Router project in the existing repository.
+
+```text
+GET / → src/app/page.tsx → DishSearch → POST /api/search
+                                         ↓
+                                    loadCatalogue
+                                         ↓
+                                     findDishes → quoteCart → foodConflict
+                                         ↓
+                                  JSON results → DishCards
+```
+
+- The layout and page are Server Components. The page renders the header
+  and a Client Component for the form, request state and result sorting.
+  The browser loads the initial demo through the same endpoint as later searches.
+- The Node.js route handler accepts only supported fields and fixes the demo
+  location to Bengaluru (12.9716, 77.5946). Request prices, raw restaurant
+  records and alternate coordinates are rejected. The handler converts the
+  rupee digits to integer paise. The entered budget acts as the temporary
+  profile cap. Strict `under` reduces the request cap by one paisa. There is
+  no authenticated or saved profile yet.
+- The handler loads the v1 JSON files on demand, caches a validated catalogue
+  per server process and retries after a failed load. It adds the structured
+  food kind to each search result. Only selected fields reach the browser.
+  Missing data produces a recoverable 503. The static page build needs no
+  catalogue. A future database implementation can replace this loading step.
+- Strict TypeScript uses bundler resolution and permits explicit `.ts`
+  imports for Node's existing test runner. `next typegen` generates a fresh
+  set of route declarations for `tsc`. The duplicate development copy is
+  excluded to avoid declaring the same global layout types twice.
+
 ## Current code
 
 `foodConflict` checks one dish. `quoteCart` checks every line in a proposed
@@ -17,7 +51,7 @@ and checkout estimates consistent. The current snapshot uses `is_open` for
 availability and preserves the supplied hours. Query filters are explicit.
 Only the offline checks read intent expectations.
 
-## Planned request flow
+## Planned request flow after Phase 1A
 
 ```mermaid
 flowchart TD

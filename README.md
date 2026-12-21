@@ -1,13 +1,85 @@
 # Twiggy Genie
 
-A food ordering project for a web chat and external MCP clients. The first
-working part checks whether a proposed cart fits a user's food restrictions,
-budget and delivery window.
+Search the official Twiggy Genie v1 menu from a local Next.js application.
+The Bengaluru demo filters dishes by diet, declared allergens, budget, spice
+and estimated delivery time. Ordering and chat are planned.
+
+## Run the application
+
+Use Node.js 24 or newer and npm. From the directory containing `package.json`,
+install the locked dependencies and start the development server.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). Extract the organizer's ZIP
+so these files exist locally. Raw data stays out of Git.
+
+```text
+data/raw/twiggy_genie_v1/
+  restaurants.json
+  dishes.json
+  intents.json
+```
+
+Only the first two files are used by the web app. The catalogue tests also
+read `intents.json`. Without the menu files, the page still builds and loads.
+Search shows a catalogue error. Extract the files and retry. Restart the
+server after replacing an already loaded menu.
+
+The first search uses the Bengaluru demo point (12.9716, 77.5946). With the
+default filters, change the maximum delivery time from 30 to 25 minutes
+and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
+**Reset** restores the demo. Dish photos are generated illustrations.
+
+## npm scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the development server with hot reload |
+| `npm run build` | Build the production application locally |
+| `npm start` | Serve a completed production build |
+| `npm run typecheck` | Generate route types and run strict TypeScript checks without emitting JavaScript |
+| `npm run lint` | Check source and tests with ESLint |
+| `npm test` | Run unit and missing-catalogue tests without the dataset |
+| `npm run test:data` | Check catalogue rules and the search endpoint against the official v1 files |
+| `npm run demo` | Run the synthetic cart example |
+| `npm run demo:data` | Run the Bengaluru search in the terminal |
+
+## Search API
+
+Send JSON to `POST /api/search`. This example uses the default filters.
+
+```json
+{
+  "city": "Bengaluru",
+  "diet": "veg",
+  "allergens": ["peanut"],
+  "budgetRupees": "300.00",
+  "budgetMode": "under",
+  "minSpice": 4,
+  "maxMinutes": 30
+}
+```
+
+`dishName` and `quantity` are optional. Quantity defaults to 1. Choose
+`veg`, `jain`, `eggetarian` or `nonveg` for diet. Send an empty allergen array
+when there are no restrictions. Budgets accept a decimal string or number
+with at most two decimal places. The default `under` excludes the exact
+amount. Use `upTo` to include it.
+
+Successful requests return HTTP 200 with a `results` array. Each match includes
+official dish and restaurant IDs, names, food kind, total in paise, ETA in
+minutes and spice level. No matches gives `{"results":[]}`. Errors include
+`error.code` and `error.message`. Invalid input returns HTTP 400 and an
+unavailable local catalogue returns HTTP 503.
 
 ## Try the local example
 
-Use Node.js 24 or newer. Run these commands from the repository root.
-No dependencies, API keys or database are needed for this version.
+The terminal examples use Node's built-in TypeScript support. No API keys
+or database are needed for this phase.
 
 ```sh
 npm test
@@ -29,9 +101,7 @@ the demo. The first wrap now misses the delivery window by three minutes.
 
 ## Search the v1 catalogue
 
-Extract the organizer's Twiggy Genie v1 ZIP into `data/raw/` if it is missing.
-Check that `data/raw/twiggy_genie_v1/` contains `restaurants.json`, `dishes.json`
-and `intents.json`. Git ignores these files.
+With the local files in place, run the catalogue checks and terminal demo.
 
 ```sh
 npm run test:data
@@ -62,11 +132,12 @@ does not run an AI agent, change a cart or place an order.
 
 ## Implementation status
 
-- Working locally — diet and allergen checks, validated single-restaurant
+- Working locally — Next.js search page and `POST /api/search` for the
+  Bengaluru demo, diet and allergen checks, validated single-restaurant
   cart quotes, budget and ETA checks, the number of confirmations required,
   and validated in-memory search over 120 restaurants and 3,000 dishes.
 - Next — persist the validated catalogue, profiles, carts and orders in Postgres.
-- Pending — HTTP API, test tokens, MCP tools, chat, confirmation enforcement,
+- Pending — remaining commerce endpoints, test tokens, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
 The unit tests exercise individual rules. No end-to-end scores or live test
@@ -82,3 +153,6 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
 - 21 Dec 2026 — Codex audited the local commerce code and dataset. In Phase
   0.1, Codex wrote regression tests before fixing allergen matching, search
   validation and zero-price quotes, then ran the tests and demos.
+- 21 Dec 2026 — In Phase 1A, Codex integrated the Next.js App Router, strict
+  TypeScript, Tailwind and ESLint, built the search UI and endpoint, generated
+  illustrative food photos, added API tests and checked the app in Chrome.
