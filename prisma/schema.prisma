@@ -7,3 +7,212 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum AccountType {
+  REGISTERED
+  EVALUATION
+}
+
+// Match the labels consumed by src/commerce/food.ts.
+enum Diet {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum FoodKind {
+  veg
+  egg
+  meat
+}
+
+enum Allergen {
+  peanut
+  tree_nut
+  egg
+  dairy
+  shellfish
+  gluten
+  soy
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id           String      @id @default(uuid()) @db.Uuid
+  name         String
+  email        String?     @unique
+  passwordHash String?
+  accountType  AccountType
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  profile  Profile?
+  tokens   AccessToken[]
+  cart     Cart?
+  previews OrderPreview[]
+  orders   Order[]
+}
+
+model Profile {
+  userId          String     @id @db.Uuid
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  city            String
+  deliveryAddress String?
+  lat             Float?
+  lng             Float?
+  diet            Diet
+  allergens       Allergen[]
+  budgetPaise     Int
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+}
+
+model AccessToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model Restaurant {
+  id        String  @id
+  name      String
+  city      String
+  cuisine   String
+  lat       Float
+  lng       Float
+  rating    Float
+  hours     String
+  open      Boolean
+  priceBand Int
+
+  dishes Dish[]
+  carts  Cart[]
+  orders Order[]
+
+  @@index([city, open, cuisine])
+}
+
+model Dish {
+  id           String     @id
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name         String
+  kind         FoodKind
+  jainFriendly Boolean
+  spiceLevel   Int
+  allergens    Allergen[]
+  pricePaise   Int
+  prepMinutes  Int
+  rating       Float
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurantId, kind, spiceLevel])
+}
+
+model Cart {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @unique @db.Uuid
+  user         User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  restaurantId String?
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version      Int         @default(0)
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  items    CartItem[]
+  previews OrderPreview[]
+
+  // A preview must reference a cart belonging to the same user.
+  @@unique([id, userId])
+}
+
+model CartItem {
+  cartId   String @db.Uuid
+  cart     Cart   @relation(fields: [cartId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  dishId   String
+  dish     Dish   @relation(fields: [dishId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity Int
+
+  @@id([cartId, dishId])
+}
+
+model OrderPreview {
+  id                     String    @id @default(uuid()) @db.Uuid
+  confirmationTokenHash  String    @unique
+  userId                 String    @db.Uuid
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cartId                 String    @db.Uuid
+  cart                   Cart      @relation(fields: [cartId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  cartVersion            Int
+  totalPaise             Int
+  deliveryCity           String
+  deliveryAddress        String
+  lat                    Float
+  lng                    Float
+  confirmationsNeeded    Int
+  confirmationsCompleted Int       @default(0)
+  expiresAt              DateTime  @db.Timestamptz(3)
+  consumedAt             DateTime? @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  order                  Order?
+
+  @@unique([id, userId])
+  @@index([cartId, cartVersion])
+  @@index([userId, expiresAt])
+}
+
+model Order {
+  id               String       @id @default(uuid()) @db.Uuid
+  userId           String       @db.Uuid
+  user             User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  restaurantId     String
+  restaurant       Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  previewId        String       @unique @db.Uuid
+  preview          OrderPreview @relation(fields: [previewId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  totalPaise       Int
+  deliveryCity     String
+  deliveryAddress  String
+  etaMinutes       Int
+  status           OrderStatus  @default(PLACED)
+  placedAt         DateTime     @default(now()) @db.Timestamptz(3)
+  acceptedAt       DateTime?    @db.Timestamptz(3)
+  preparingAt      DateTime?    @db.Timestamptz(3)
+  outForDeliveryAt DateTime?    @db.Timestamptz(3)
+  deliveredAt      DateTime?    @db.Timestamptz(3)
+  cancelledAt      DateTime?    @db.Timestamptz(3)
+  items            OrderItem[]
+
+  // Prisma requires an exact unique key for the owner-bound one-to-one relation.
+  @@unique([previewId, userId])
+  @@index([userId, placedAt])
+  @@index([restaurantId, status])
+}
+
+model OrderItem {
+  orderId        String @db.Uuid
+  order          Order  @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  dishId         String
+  dish           Dish   @relation(fields: [dishId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  dishName       String
+  unitPricePaise Int
+  quantity       Int
+
+  @@id([orderId, dishId])
+}

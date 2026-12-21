@@ -53,7 +53,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 
 ## Neon connectivity (Phase 1B.1)
 
-The web app and search tests still use local JSON. Only the connectivity
+The web app and search tests still use local JSON. The connectivity
 check needs Neon credentials. Use a local `.env` at the repository root.
 If you already have one, keep it. The tracked `.env.example` lists the keys
 with empty values. Leave the LLM settings empty for this phase.
@@ -78,12 +78,37 @@ and disconnects both. It prints a PASS or FAIL for each role and exits
 with a nonzero status if either fails. On failure, check that the correct
 values are present locally and that network access to Neon is available.
 
-`prisma/schema.prisma` declares PostgreSQL and the client generator. There
-are no application models yet. Normal npm installation generates TypeScript
+`prisma/schema.prisma` declares PostgreSQL and the client generator.
+Normal npm installation generates TypeScript
 files in `src/generated/prisma/`, which Git ignores. Generation works without
 database credentials. The server-only module `src/lib/prisma.ts` reuses the
 runtime client across development reloads. The search route stays independent
 of this client until the persistence phase.
+
+## Initial commerce schema (Phase 1B.2)
+
+The [ten Prisma models](prisma/schema.prisma) and the
+[initial migration SQL](prisma/migrations/20261221124032_init_commerce/migration.sql)
+are prepared. **The migration is unapplied on Neon.** Search continues to
+read the official local files. No catalogue data has been seeded.
+
+The [database design](ARCHITECTURE.md#database-design-prepared-in-phase-1b2)
+explains the relationships, approval threshold, cart versions and order
+snapshots. Review the SQL alongside the schema. The SQL includes manual
+checks and required allergen arrays that must survive future migrations.
+
+To check the Prisma schema and regenerate the local client without
+applying a migration, run these commands.
+
+```sh
+npx prisma validate
+npx prisma generate
+```
+
+The initial migration was generated once with `migrate dev --create-only`
+against a disposable local PostgreSQL instance with its own shadow database.
+Do not repeat that command to verify a checkout. The migration already
+exists, and a later migration run may apply pending files.
 
 ## Temporary Prisma dependency override
 
@@ -187,7 +212,9 @@ does not run an AI agent, change a cart or place an order.
   and validated in-memory search over 120 restaurants and 3,000 dishes.
 - Database foundation — Prisma 7 client generation and read-only connectivity
   checks for pooled and direct Neon endpoints.
-- Next — design the application models before adding persistence.
+- Prepared — ten commerce models and the initial PostgreSQL migration.
+  Applying the migration, importing v1 and switching search to PostgreSQL
+  remain separate future work.
 - Pending — remaining commerce endpoints, test tokens, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
@@ -212,3 +239,7 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   on Node 26.13.0 and Node 24.24.0. No tables or migrations were created.
 - 21 Dec 2026 — Codex traced the Effect advisory to Prisma's config package,
   scoped an npm override to that dependency and updated the lockfile.
+- 21 Dec 2026 — In Phase 1B.2, Codex designed ten Prisma models, generated
+  the create-only migration using local PostgreSQL 17.12, added integrity
+  checks and tested the SQL with synthetic rows in a disposable in-memory
+  database. The test transaction was rolled back. Neon was not migrated.

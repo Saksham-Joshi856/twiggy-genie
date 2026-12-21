@@ -69,15 +69,143 @@ as an external client. Commerce loads prices, food tags and ownership from the
 database. Only IDs and requested quantities come from clients. Restaurant prose
 does not belong in a policy decision or an instruction to the agent.
 
-## Planned data model
+## Database design prepared in Phase 1B.2
 
-| Records | Purpose |
+The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)
+are ready for review. The migration has not been applied to Neon. The following
+rules describe the database after migration. Checkout and authentication are
+future service responsibilities. Search still uses the local v1 files.
+
+### Entity relationships
+
+Read `||` as exactly one, `o|` as zero or one, and `o{` as zero or many.
+Each line represents one foreign key. A cart can start without a restaurant.
+
+```mermaid
+erDiagram
+    User ||--o| Profile : owns
+    User ||--o{ AccessToken : holds
+    User ||--o| Cart : owns
+    User ||--o{ OrderPreview : requests
+    User ||--o{ Order : places
+    Restaurant ||--o{ Dish : lists
+    Restaurant |o--o{ Cart : supplies
+    Restaurant ||--o{ Order : fulfills
+    Cart ||--o{ CartItem : contains
+    Dish ||--o{ CartItem : identifies
+    Cart ||--o{ OrderPreview : quotes
+    OrderPreview ||--o| Order : authorizes
+    Order ||--o{ OrderItem : contains
+    Dish ||--o{ OrderItem : identifies
+```
+
+| Model | Primary key | Purpose and other keys |
+| --- | --- | --- |
+| User | UUID `id` | Name, account type, optional unique email and optional password hash. An evaluation user can start with a generated display name and no registration credentials. |
+| Profile | `userId` | Also a foreign key to User, so each user has at most one profile. Stores city, diet, allergens and budget. Address and the coordinate pair can be added later. |
+| AccessToken | UUID `id` | Each token belongs to one user. Its unique hash supports lookup. Expiry and revocation determine usability. |
+| Restaurant | Official text `id` | City, cuisine, coordinates, rating, hours, open flag and price band. No restaurant descriptions. |
+| Dish | Official text `id` | Belongs to one restaurant. Stores the structured food attributes, price, prep time and rating. Names may repeat. |
+| Cart | UUID `id` | Unique `userId` allows one reusable draft per user. Optional `restaurantId` and a version starting at zero. |
+| CartItem | `cartId, dishId` | Both fields are foreign keys. Repeated selections change the positive quantity on one line. |
+| OrderPreview | UUID `id` | Unique confirmation token hash, user, cart, version, price, destination, approval counts, creation, expiry and consumption times. |
+| Order | UUID `id` | User, restaurant and unique preview reference, final total, address snapshot, ETA, status and event timestamps. |
+| OrderItem | `orderId, dishId` | Both fields are foreign keys. Each line preserves the purchased name, unit price and quantity. |
+
+Prisma supplies internal UUIDs and maintains `updatedAt` on user, profile
+and cart updates. Direct SQL writers must supply those values themselves.
+Timestamps use PostgreSQL `timestamptz(3)` to represent instants consistently.
+
+### Normalization and history
+
+One restaurant record serves its whole menu. Each line links a parent and
+a dish rather than embedding a menu in every cart. Official IDs keep R001's
+two Rava Upma listings distinct. Each profile and dish has a small array of
+the seven canonical allergen enum values. Empty arrays are valid. Missing
+arrays and null entries are rejected. New labels must first pass through
+the commerce normalizer.
+
+Use the loader's internal representation when importing in a later phase.
+Map v1 `nonveg` dishes to `meat`, keep `nonveg` as a profile diet and multiply
+rupee prices by 100 exactly once. Unclassified dishes cannot enter the
+catalogue. Integer paise fit the current TypeScript number fields. Reject
+amounts above PostgreSQL Int's maximum of 2,147,483,647 paise before writing.
+
+Receipts intentionally repeat a few facts. The final order stores its
+delivery city, address, total and ETA. The linked preview retains the
+coordinates used in the quote. Order lines copy the name and unit price
+at placement. Later menu edits cannot change those stored values. A future
+service must treat the snapshots as immutable. Restrictive foreign keys
+block deletion of referenced restaurants, dishes, previews and orders with
+lines. Cascades are limited to profiles and access tokens on user deletion,
+and draft lines on cart deletion. Reuse the cart once it has previews.
+
+### User isolation and indexes
+
+The server must resolve a presented bearer token to its hash, then check
+revocation and expiry. Store only token hashes. Derive the user from that
+lookup and scope every read and write to the authenticated user. A foreign
+key cannot authenticate a request or prevent an unscoped read.
+
+Two compound foreign keys keep ownership consistent across writes.
+`OrderPreview(cartId, userId)` must match `Cart(id, userId)` and
+`Order(previewId, userId)` must match `OrderPreview(id, userId)`. The
+corresponding unique pairs on the parents make them valid reference targets.
+Prisma also requires a unique pair on the order side for its one-to-one
+relation. The separate unique `previewId` permits at most one order per preview.
+
+Primary and unique keys cover identity, line lookup, email, token hashes
+and the user's cart. The seven additional indexes support these queries.
+
+| Index columns | Expected use |
 | --- | --- |
-| Users, profiles, access tokens | Identity, address, city, diet, allergens and default budget. A token resolves to exactly one user. |
-| Restaurants, dishes | Location, hours, ratings and structured menu attributes from the supplied data. |
-| Carts, cart items | One user's draft with a version that changes on every edit. |
-| Previews | User, cart version, quoted total, destination, expiry, approval stage and consumption time. |
-| Orders, order items | Snapshot of purchased items and prices, user, placement time and cancellation status. |
+| AccessToken(userId) | List or revoke a user's tokens |
+| Restaurant(city, open, cuisine) | Narrow the candidate restaurants |
+| Dish(restaurantId, kind, spiceLevel) | Fetch a menu or narrow it by food category and spice |
+| OrderPreview(cartId, cartVersion) | Locate previews of a cart revision |
+| OrderPreview(userId, expiresAt) | Find a user's previews by expiry |
+| Order(userId, placedAt) | Show a customer's recent orders |
+| Order(restaurantId, status) | Find orders at a restaurant by stage |
+
+### Database checks and future checkout transaction
+
+The SQL migration adds checks that Prisma cannot declare in the schema.
+Preserve them when reviewing future migrations. They cover positive prices,
+totals and quantities, nonnegative budgets, versions and times, valid coordinates,
+ratings and spice levels from 0 to 5, price bands 1 to 4, Jain eligibility,
+allergen entries, token dates, approval counts and terminal order timestamps.
+The profile accepts two missing coordinates together. A preview requires a
+complete destination. City-only evaluation accounts need a resolved destination
+before checkout.
+
+The future service must perform these steps.
+
+1. Lock the user's cart or conditionally update its expected version. Save
+   the line changes and increment the version in one transaction. Enforce
+   one restaurant across all lines. Clearing the cart also increments its
+   version and clears its restaurant. Never reset the version after checkout.
+2. Quote trusted records with `quoteCart`. Store the result, current cart
+   version, destination, expiry and the hash of a fresh confirmation token.
+   The version is a snapshot. A foreign key to the live version would
+   prevent the next cart edit.
+3. For each explicit approval, check the authenticated owner, expected
+   approval stage, current cart version, live expiry and unused state.
+   Increment once per distinct action. A retry of stage one must never
+   count as stage two. The SQL check requires one approval at 200,000 paise
+   and two above it. Completed approvals cannot exceed the required count.
+4. For final approval, lock the draft and preview in a consistent order.
+   Recheck the owner, version, address, restrictions, budget, restaurant
+   availability and quote. Require a fresh preview if the terms changed.
+   Use the database clock to conditionally consume the unused, unexpired
+   preview. Require exactly one changed row. Insert one order and its
+   nonempty snapshot lines, verify their sum, and clear and advance the cart
+   in the same transaction. Roll back every change on failure.
+
+A check constraint can compare stored timestamps and counts. It cannot
+observe the passage of time, verify a human action, or sum other rows.
+The future service also owns status transitions from `PLACED` through
+`ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`, plus the
+`CANCELLED` path. Write the matching terminal timestamp with its status.
 
 ## Decisions and assumptions
 
