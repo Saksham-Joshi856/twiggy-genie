@@ -49,6 +49,8 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm run demo` | Run the synthetic cart example |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
 | `npm run db:check` | Run a read-only check of each Neon connection |
+| `npm run db:seed` | Import the local v1 restaurants and dishes into development Neon |
+| `npm run db:verify` | Compare the stored catalogue to the local v1 files in a read-only transaction |
 | `npm run postinstall` | Regenerate Prisma Client manually if needed. npm also runs this during installation. |
 
 ## Neon connectivity (Phase 1B.1)
@@ -61,7 +63,7 @@ with empty values. Leave the LLM settings empty for this phase.
 | Server variable | Use |
 | --- | --- |
 | `DATABASE_URL` | Pooled Neon endpoint for the application runtime |
-| `DIRECT_URL` | Direct Neon endpoint for Prisma CLI operations |
+| `DIRECT_URL` | Direct Neon endpoint for Prisma CLI operations, seeding and verification |
 
 Use the pooled and direct settings for the same Neon database. Keep both
 values private and out of browser code. Next.js loads them on the server.
@@ -85,30 +87,49 @@ database credentials. The server-only module `src/lib/prisma.ts` reuses the
 runtime client across development reloads. The search route stays independent
 of this client until the persistence phase.
 
-## Initial commerce schema (Phase 1B.2)
+## Development database and catalogue (Phase 1B.3)
 
 The [ten Prisma models](prisma/schema.prisma) and the
 [initial migration SQL](prisma/migrations/20261221124032_init_commerce/migration.sql)
-are prepared. **The migration is unapplied on Neon.** Search continues to
-read the official local files. No catalogue data has been seeded.
+are deployed on the development branch of Neon. The v1 catalogue has been
+seeded and verified there. Search continues to read the official local files.
 
 The [database design](ARCHITECTURE.md#database-design-prepared-in-phase-1b2)
 explains the relationships, approval threshold, cart versions and order
 snapshots. Review the SQL alongside the schema. The SQL includes manual
 checks and required allergen arrays that must survive future migrations.
 
-To check the Prisma schema and regenerate the local client without
-applying a migration, run these commands.
+For a fresh development branch, privately confirm that both URLs point to
+that branch and the same database. Check the branch in Neon before running
+any writes. Matching hostnames alone cannot identify production. Inspect
+the target schema in Neon and run `npx prisma migrate status` to review
+pending migrations.
+For initial setup expect an empty application schema and only
+`20261221124032_init_commerce` pending. Stop on unexpected objects or
+migrations. Prisma deploy applies **all** pending migrations.
 
 ```sh
-npx prisma validate
+npx prisma migrate deploy
+npx prisma migrate status
 npx prisma generate
+npx prisma validate
+npm run db:check
 ```
 
-The initial migration was generated once with `migrate dev --create-only`
-against a disposable local PostgreSQL instance with its own shadow database.
-Do not repeat that command to verify a checkout. The migration already
-exists, and a later migration run may apply pending files.
+With an up-to-date development schema and the two local menu files, run
+the import explicitly. Installation, build and application startup never seed.
+
+```sh
+npm run db:seed
+npm run db:verify
+```
+
+The seed validates the full catalogue first. It inserts missing IDs, updates
+changed rows and skips unchanged rows in one transaction. An unchanged
+rerun reports zero inserts or updates. It never deletes extra records.
+Verification checks all fields by ID, menu sizes and official v1 totals.
+Missing, extra or changed rows cause a nonzero exit. Run `npm run db:verify`
+alone for a read-only check. Keep the original v1 files available locally.
 
 ## Temporary Prisma dependency override
 
@@ -212,10 +233,10 @@ does not run an AI agent, change a cart or place an order.
   and validated in-memory search over 120 restaurants and 3,000 dishes.
 - Database foundation — Prisma 7 client generation and read-only connectivity
   checks for pooled and direct Neon endpoints.
-- Prepared — ten commerce models and the initial PostgreSQL migration.
-  Applying the migration, importing v1 and switching search to PostgreSQL
-  remain separate future work.
-- Pending — remaining commerce endpoints, test tokens, MCP tools, chat, confirmation enforcement,
+- Development Neon — ten commerce tables, a repeatable v1 catalogue import
+  and read-only verification against the original files.
+- Pending — switching search to PostgreSQL, remaining commerce endpoints,
+  test tokens, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
 The unit tests exercise individual rules. No end-to-end scores or live test
@@ -243,3 +264,7 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   the create-only migration using local PostgreSQL 17.12, added integrity
   checks and tested the SQL with synthetic rows in a disposable in-memory
   database. The test transaction was rolled back. Neon was not migrated.
+- 21 Dec 2026 — In Phase 1B.3, Codex deployed the committed migration to
+  development Neon, checked the schema, added seed and verification scripts
+  and five offline tests, then verified both imports. The second changed
+  zero rows. Codex also checked updates and rollback in an in-memory database.

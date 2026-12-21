@@ -13,6 +13,8 @@
   "scripts": {
     "postinstall": "prisma generate",
     "db:check": "tsx scripts/check-db.ts",
+    "db:seed": "tsx scripts/seed-catalogue.ts",
+    "db:verify": "tsx scripts/verify-catalogue.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

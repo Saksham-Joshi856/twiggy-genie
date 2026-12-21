@@ -72,9 +72,25 @@ does not belong in a policy decision or an instruction to the agent.
 ## Database design prepared in Phase 1B.2
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)
-are ready for review. The migration has not been applied to Neon. The following
-rules describe the database after migration. Checkout and authentication are
-future service responsibilities. Search still uses the local v1 files.
+are deployed on development Neon as of Phase 1B.3. Checkout and authentication
+are future service responsibilities. Search still uses the local v1 files.
+
+### Catalogue ingestion (Phase 1B.3)
+
+1. Run `npm run db:seed` explicitly. The shared `loadCatalogue()`
+   validates IDs, references and structured values, drops descriptions,
+   maps dish `nonveg` to `meat` and converts rupees to paise once. The import
+   never reads intents. Before writing, `checkImport` checks the v1 menu
+   sizes and the PostgreSQL integer limits for price and preparation time.
+2. A standalone Prisma client uses the direct connection. One transaction
+   writes restaurants first, then dishes in batches of at most 250. Each
+   batch is a bound JSON parameter. PostgreSQL decodes the loader fields
+   using the table's column types. On an ID conflict, only changed rows are
+   updated. A failed batch rolls back the whole import. No rows are deleted.
+3. `npm run db:verify` reads both tables in one read-only, repeatable-read
+   transaction. It checks unique IDs, every field against the loader and
+   the official v1 totals. Extra rows fail verification. The application
+   and offline tests remain independent of database credentials.
 
 ### Entity relationships
 
@@ -125,11 +141,8 @@ the seven canonical allergen enum values. Empty arrays are valid. Missing
 arrays and null entries are rejected. New labels must first pass through
 the commerce normalizer.
 
-Use the loader's internal representation when importing in a later phase.
-Map v1 `nonveg` dishes to `meat`, keep `nonveg` as a profile diet and multiply
-rupee prices by 100 exactly once. Unclassified dishes cannot enter the
-catalogue. Integer paise fit the current TypeScript number fields. Reject
-amounts above PostgreSQL Int's maximum of 2,147,483,647 paise before writing.
+The profile diet retains the label `nonveg`. Unclassified dishes cannot
+enter the catalogue. The maximum PostgreSQL Int price is 2,147,483,647 paise.
 
 Receipts intentionally repeat a few facts. The final order stores its
 delivery city, address, total and ETA. The linked preview retains the
