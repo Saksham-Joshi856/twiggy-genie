@@ -5,7 +5,14 @@
   "engines": {
     "node": ">=24"
   },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
+  },
   "scripts": {
+    "postinstall": "prisma generate",
+    "db:check": "tsx scripts/check-db.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -17,6 +24,9 @@
     "demo:data": "node examples/catalogue.ts"
   },
   "dependencies": {
+    "@prisma/adapter-neon": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "dotenv": "18.0.10",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -29,7 +39,9 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.3",
     "postcss": "^8.5.35",
+    "prisma": "7.10.1",
     "tailwindcss": "^4.3.5",
+    "tsx": "4.23.16",
     "typescript": "^6.0.3"
   }
 }

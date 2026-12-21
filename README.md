@@ -6,8 +6,9 @@ and estimated delivery time. Ordering and chat are planned.
 
 ## Run the application
 
-Use Node.js 24 or newer and npm. From the directory containing `package.json`,
-install the locked dependencies and start the development server.
+Use Node.js 24 LTS and npm. Prisma 7.10.1's compatibility check warns on
+Node 26. From the directory containing `package.json`, install the locked
+dependencies and start the development server.
 
 ```sh
 npm ci
@@ -47,6 +48,54 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm run test:data` | Check catalogue rules and the search endpoint against the official v1 files |
 | `npm run demo` | Run the synthetic cart example |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
+| `npm run db:check` | Run a read-only check of each Neon connection |
+| `npm run postinstall` | Regenerate Prisma Client manually if needed. npm also runs this during installation. |
+
+## Neon connectivity (Phase 1B.1)
+
+The web app and search tests still use local JSON. Only the connectivity
+check needs Neon credentials. Use a local `.env` at the repository root.
+If you already have one, keep it. The tracked `.env.example` lists the keys
+with empty values. Leave the LLM settings empty for this phase.
+
+| Server variable | Use |
+| --- | --- |
+| `DATABASE_URL` | Pooled Neon endpoint for the application runtime |
+| `DIRECT_URL` | Direct Neon endpoint for Prisma CLI operations |
+
+Use the pooled and direct settings for the same Neon database. Keep both
+values private and out of browser code. Next.js loads them on the server.
+The Prisma configuration and standalone check load them quietly with dotenv.
+
+```sh
+npx prisma validate
+npm run db:check
+```
+
+The check verifies the endpoint roles using Neon's standard `-pooler` naming,
+runs `SELECT 1 AS ok` through a separate Prisma client for each connection
+and disconnects both. It prints a PASS or FAIL for each role and exits
+with a nonzero status if either fails. On failure, check that the correct
+values are present locally and that network access to Neon is available.
+
+`prisma/schema.prisma` declares PostgreSQL and the client generator. There
+are no application models yet. Normal npm installation generates TypeScript
+files in `src/generated/prisma/`, which Git ignores. Generation works without
+database credentials. The server-only module `src/lib/prisma.ts` reuses the
+runtime client across development reloads. The search route stays independent
+of this client until the persistence phase.
+
+## Temporary Prisma dependency override
+
+`@prisma/config` 7.10.1 pins `effect` 3.20.0, which is affected by
+[GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
+(CVE-2026-121707). The root npm override selects the patched `effect`
+3.22.1 only for `@prisma/config`.
+
+Remove the override when a stable Prisma upgrade resolves a patched version
+on its own. Regenerate the lockfile with npm, run `npm ci` and check
+`npm ls effect`, `npm audit` and `npm audit --omit=dev`. Confirm Prisma
+validation, generation, connectivity and the application tests still pass.
 
 ## Search API
 
@@ -78,8 +127,8 @@ unavailable local catalogue returns HTTP 503.
 
 ## Try the local example
 
-The terminal examples use Node's built-in TypeScript support. No API keys
-or database are needed for this phase.
+The terminal examples use Node's built-in TypeScript support. They need
+no API keys or database.
 
 ```sh
 npm test
@@ -136,7 +185,9 @@ does not run an AI agent, change a cart or place an order.
   Bengaluru demo, diet and allergen checks, validated single-restaurant
   cart quotes, budget and ETA checks, the number of confirmations required,
   and validated in-memory search over 120 restaurants and 3,000 dishes.
-- Next — persist the validated catalogue, profiles, carts and orders in Postgres.
+- Database foundation — Prisma 7 client generation and read-only connectivity
+  checks for pooled and direct Neon endpoints.
+- Next — design the application models before adding persistence.
 - Pending — remaining commerce endpoints, test tokens, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
@@ -156,3 +207,8 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
 - 21 Dec 2026 — In Phase 1A, Codex integrated the Next.js App Router, strict
   TypeScript, Tailwind and ESLint, built the search UI and endpoint, generated
   illustrative food photos, added API tests and checked the app in Chrome.
+- 21 Dec 2026 — In Phase 1B.1, Codex configured Prisma 7 and the Neon
+  adapter, added the read-only connection check and verified both endpoints
+  on Node 26.13.0 and Node 24.24.0. No tables or migrations were created.
+- 21 Dec 2026 — Codex traced the Effect advisory to Prisma's config package,
+  scoped an npm override to that dependency and updated the lockfile.

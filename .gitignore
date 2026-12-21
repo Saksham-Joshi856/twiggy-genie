@@ -6,6 +6,7 @@ node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+src/generated/prisma/
 dist/
 coverage/
 *.log
