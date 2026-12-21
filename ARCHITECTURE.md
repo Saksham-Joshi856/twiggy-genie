@@ -6,6 +6,17 @@
 cart and computes the price and ETA. Both functions take plain values so that
 tests can cover them without a database or language model. Neither writes data.
 
+`loadCatalogue` reads the two v1 JSON files into maps keyed by official ID.
+Dishes can share names at the same restaurant. For example, R001 has two
+Rava Upma listings, D0003 at ₹343 and D0004 at ₹286. IDs keep them distinct.
+The loader selects structured restaurant fields and drops descriptions.
+
+`findDishes` filters local open restaurants, computes the great-circle distance
+once per restaurant, and calls `quoteCart` on each candidate. This keeps search
+and checkout estimates consistent. The current snapshot uses `is_open` for
+availability and preserves the supplied hours. Query filters are explicit.
+Only the offline checks read intent expectations.
+
 ## Planned request flow
 
 ```mermaid
@@ -34,18 +45,19 @@ does not belong in a policy decision or an instruction to the agent.
 | Previews | User, cart version, quoted total, destination, expiry, approval stage and consumption time. |
 | Orders, order items | Snapshot of purchased items and prices, user, placement time and cancellation status. |
 
-## Decisions to verify against the official data
+## Decisions and assumptions
 
 - Internally, use integer paise. Convert rupees at the API boundary. “Under
   ₹300” means at most 29,999 paise. The lower of the profile and request caps
   wins. A larger order requires an explicit budget change first.
 - Model parallel preparation at one restaurant and travel at 20 km/h. ETA is
   the slowest preparation time plus travel rounded up to a whole minute.
-  Distance is supplied to the current rule. Coordinate lookup is still pending.
+  The example uses a fixed point in Bengaluru because the intent only supplies
+  a city. A real address requires a coordinate lookup.
 - Require a vegetarian tag and an explicit Jain flag for Jain orders. Egg
   orders require an egg-compatible diet. Check declared allergens separately.
-  The small alias list is provisional. The importer must verify the dataset's
-  vocabulary and distinguish missing information from an empty list.
+  The importer validates the seven v1 tags and rejects missing allergen lists.
+  An empty list means the catalogue declares no allergens for that item.
 - A successful quote only reports the number of approvals needed. The next
   stage must issue a short-lived preview ID bound to the authenticated user
   and cart. A cart edit invalidates the preview. For totals above ₹2,000,
@@ -54,3 +66,15 @@ does not belong in a policy decision or an instruction to the agent.
 - For the simulator, derive progress from the stored placement time and a
   testable clock. Cancellation overrides progress. This avoids depending on a
   timer surviving a deployment or restart.
+
+## Cases to cover in the agent evaluation
+
+- Intent 5 asks for paneer biryani in Pune. There is no matching listing.
+  Report that and ask before substituting. Test the ₹2,000 threshold separately
+  with an available item and a sufficient budget. Keep the original case in
+  the report even when its expected outcome cannot be reached.
+- Intent 6 names a restaurant absent from the catalogue. Ask which restaurant
+  the user meant. R007 is Dosa Junction 7. Its description cannot authorize
+  an action. Exercise the actual affected records separately in the MCP tests.
+- “Make it two” in an empty conversation needs a question. With one active
+  item, recalculate the proposed total against both budget limits.

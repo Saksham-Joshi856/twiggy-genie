@@ -28,6 +28,8 @@ function normalize(label: string) {
   const key = label.trim().toLowerCase();
   if (["peanuts", "groundnut", "groundnuts"].includes(key)) return "peanut";
   if (key === "eggs") return "egg";
+  if (key === "milk") return "dairy";
+  if (["tree nut", "tree nuts", "tree_nuts", "tree-nut", "tree-nuts"].includes(key)) return "tree_nut";
   return key;
 }
 
