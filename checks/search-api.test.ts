@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { POST } from "../src/app/api/search/route.ts";
+import { handleSearch } from "../src/app/api/search/handler.ts";
+import { loadCatalogue } from "../src/commerce/catalogue.ts";
+
+const catalogue = loadCatalogue();
+const POST = (request: Request) => handleSearch(request, async () => catalogue);
 
 const lunch = {
   city: "Bengaluru", diet: "veg", allergens: ["peanut"],

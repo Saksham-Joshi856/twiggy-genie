@@ -1,83 +1,9 @@
-import { loadCatalogue, type Catalogue } from "../../../commerce/catalogue.ts";
-import { normalizeAllergens, type Profile } from "../../../commerce/food.ts";
-import { findDishes } from "../../../commerce/search.ts";
+import { getPrisma } from "../../../lib/prisma.ts";
+import { readSearchCatalogue } from "../../../lib/search-catalogue.ts";
+import { handleSearch } from "./handler.ts";
 
 export const runtime = "nodejs";
 
-const destination = { lat: 12.9716, lng: 77.5946 };
-const fields = ["city", "dishName", "diet", "allergens", "budgetRupees", "budgetMode", "maxMinutes", "minSpice", "quantity"];
-let catalogue: Catalogue | undefined;
-
-function error(status: number, code: string, message: string) {
-  return Response.json({ error: { code, message } }, { status });
-}
-
-// Read decimal digits directly so values like 19.99 never lose a paisa.
-function toPaise(value: unknown) {
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  const amount = String(value);
-  if (!/^\d+(\.\d{1,2})?$/.test(amount)) return null;
-  const [rupees, fraction = ""] = amount.split(".");
-  const paise = Number(rupees + fraction.padEnd(2, "0"));
-  return Number.isSafeInteger(paise) ? paise : null;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export async function POST(request: Request) {
-  const body: unknown = await request.json().catch(() => null);
-  if (!isObject(body) || Object.keys(body).some(key => !fields.includes(key))) {
-    return error(400, "INVALID_INPUT", "Send a JSON object with supported search fields.");
-  }
-
-  const { city, diet, allergens, dishName, quantity, minSpice, maxMinutes, budgetMode = "under" } = body;
-  if (city !== "Bengaluru") {
-    return error(400, "INVALID_INPUT", "Only the Bengaluru demo location is available.");
-  }
-  if (diet !== "veg" && diet !== "jain" && diet !== "eggetarian" && diet !== "nonveg") {
-    return error(400, "INVALID_INPUT", "Select a supported diet.");
-  }
-  const tags = normalizeAllergens(allergens);
-  if (tags === "UNSUPPORTED_ALLERGEN") {
-    return error(400, tags, "Choose a supported allergen. Specify peanut or tree nut separately.");
-  }
-  if (tags === "MISSING_ALLERGEN_DATA") {
-    return error(400, "MISSING_ALLERGEN_DATA", "Provide a list of allergens, even if it is empty.");
-  }
-  const budgetPaise = toPaise(body.budgetRupees);
-  if (budgetPaise === null || (budgetMode !== "under" && budgetMode !== "upTo") ||
-      (budgetMode === "under" && budgetPaise === 0)) {
-    return error(400, "INVALID_INPUT", "Use a valid budget in rupees with up to two decimal places.");
-  }
-  if (typeof minSpice !== "number" || typeof maxMinutes !== "number" ||
-      (quantity !== undefined && typeof quantity !== "number") ||
-      (dishName !== undefined && typeof dishName !== "string")) {
-    return error(400, "INVALID_INPUT", "Check dishName, quantity, minSpice and maxMinutes.");
-  }
-
-  try {
-    // No filesystem reads at build time. A failed load can be retried after extraction.
-    catalogue ??= loadCatalogue();
-  } catch {
-    return error(503, "CATALOGUE_UNAVAILABLE", "Check the v1 catalogue in data/raw/twiggy_genie_v1 and try again.");
-  }
-
-  try {
-    const profile: Profile = { diet, allergens: [...tags], budgetPaise };
-    const { dishes } = catalogue;
-    const results = findDishes(catalogue, profile, {
-      city, destination, dishName, quantity, minSpice, maxMinutes,
-      maxPaise: budgetMode === "under" ? budgetPaise - 1 : budgetPaise
-    });
-    return Response.json({ results: results.map(row => ({
-      ...row, kind: dishes.get(row.dishId)!.kind
-    })) });
-  } catch (cause) {
-    if (cause instanceof RangeError) {
-      return error(400, "INVALID_INPUT", cause.message);
-    }
-    return error(500, "SEARCH_FAILED", "Search is unavailable. Please try again.");
-  }
+export function POST(request: Request) {
+  return handleSearch(request, city => readSearchCatalogue(getPrisma(), city));
 }

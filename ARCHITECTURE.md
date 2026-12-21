@@ -1,6 +1,6 @@
 # How a cart becomes an order
 
-## Implemented in Phase 1A
+## Runtime search through Phase 1B.4
 
 The current application stops at catalogue search. It uses one Next.js App
 Router project in the existing repository.
@@ -8,7 +8,9 @@ Router project in the existing repository.
 ```text
 GET / → src/app/page.tsx → DishSearch → POST /api/search
                                          ↓
-                                    loadCatalogue
+                                 handleSearch → validateSearch
+                                         ↓
+                                readSearchCatalogue ↔ Neon
                                          ↓
                                      findDishes → quoteCart → foodConflict
                                          ↓
@@ -24,17 +26,39 @@ GET / → src/app/page.tsx → DishSearch → POST /api/search
   rupee digits to integer paise. The entered budget acts as the temporary
   profile cap. Strict `under` reduces the request cap by one paisa. There is
   no authenticated or saved profile yet.
-- The handler loads the v1 JSON files on demand, caches a validated catalogue
-  per server process and retries after a failed load. It adds the structured
-  food kind to each search result. Only selected fields reach the browser.
-  Missing data produces a recoverable 503. The static page build needs no
-  catalogue. A future database implementation can replace this loading step.
+- The handler validates the request and numeric ranges before invoking its
+  catalogue provider. The route supplies a lazy server-only Prisma singleton
+  using pooled `DATABASE_URL`. The build needs no live queries or raw files.
+  The handler adds the food kind to each result and returns only public fields.
+  Input errors return 400, catalogue failures 503 and unexpected search
+  failures 500. An available catalogue with no matches gives 200 and `[]`
+  in the results field. There is no JSON fallback.
 - Strict TypeScript uses bundler resolution and permits explicit `.ts`
   imports for Node's existing test runner. `next typegen` generates a fresh
   set of route declarations for `tsc`. The duplicate development copy is
   excluded to avoid declaring the same global layout types twice.
 
-## Current code
+### Repository and tests
+
+`src/lib/search-catalogue.ts` uses a nested Prisma selection for open
+restaurants in the requested city and their dishes. On development Neon
+the Bengaluru search issued two SELECTs for 18 restaurants and 450 dishes.
+There is no query per restaurant. If no restaurants qualify, a small
+existence check distinguishes an empty database from an empty candidate set.
+
+The repository validates structured records and indexes them by official ID.
+The search view omits restaurant hours, price band and dish rating. The
+full offline catalogue fits the same read-only map types. Database prices
+are already in paise. Each request reads fresh menus. Results sort by ETA,
+then total paise, then dish ID. The current implementation processes the
+entire open city menu in memory for each request.
+
+`npm test` uses synthetic menus and injected failures. `npm run test:data`
+injects the JSON loader output. Neither needs credentials. With a local
+app connected to seeded development Neon, `npm run db:search` compares
+ordered HTTP responses against that offline reference.
+
+## Shared commerce code
 
 `foodConflict` checks one dish. `quoteCart` checks every line in a proposed
 cart and computes the price and ETA. Both functions take plain values so that
@@ -47,8 +71,8 @@ The loader selects structured restaurant fields and drops descriptions.
 
 `findDishes` filters local open restaurants, computes the great-circle distance
 once per restaurant, and calls `quoteCart` on each candidate. This keeps search
-and checkout estimates consistent. The current snapshot uses `is_open` for
-availability and preserves the supplied hours. Query filters are explicit.
+and checkout estimates consistent. Search uses the stored open flag.
+The importer preserves the supplied hours. Query filters are explicit.
 Only the offline checks read intent expectations.
 
 ## Planned request flow after Phase 1A
@@ -73,7 +97,7 @@ does not belong in a policy decision or an instruction to the agent.
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)
 are deployed on development Neon as of Phase 1B.3. Checkout and authentication
-are future service responsibilities. Search still uses the local v1 files.
+are future service responsibilities. Search reads the two catalogue tables.
 
 ### Catalogue ingestion (Phase 1B.3)
 
@@ -90,7 +114,7 @@ are future service responsibilities. Search still uses the local v1 files.
 3. `npm run db:verify` reads both tables in one read-only, repeatable-read
    transaction. It checks unique IDs, every field against the loader and
    the official v1 totals. Extra rows fail verification. The application
-   and offline tests remain independent of database credentials.
+   needs the pooled connection for search. Offline tests need no credentials.
 
 ### Entity relationships
 

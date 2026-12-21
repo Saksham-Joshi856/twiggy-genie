@@ -1,6 +1,12 @@
-import type { Catalogue, Coordinates } from "./catalogue.ts";
+import type { Coordinates, MenuItem, Restaurant } from "./catalogue.ts";
 import { normalizeAllergens, type Profile } from "./food.ts";
 import { nonNegativeInt, quoteCart } from "./quote.ts";
+
+// Both the full offline Catalogue and the smaller database projection fit here.
+export type SearchCatalogue = {
+  restaurants: ReadonlyMap<string, Omit<Restaurant, "hours" | "priceBand">>;
+  dishes: ReadonlyMap<string, Omit<MenuItem, "rating">>;
+};
 
 type Search = {
   city: string;
@@ -25,8 +31,8 @@ function validateCoordinates(point: Coordinates) {
   }
 }
 
-// Validate once before filtering, even if there are no restaurants in the city.
-function validateSearch(user: Profile, query: Search) {
+// Also called by the API before it requests any database records.
+export function validateSearch(user: Profile, query: Search) {
   if (typeof query?.city !== "string" || !query.city.trim()) {
     throw new RangeError("city must be a non-empty string");
   }
@@ -77,7 +83,7 @@ export function distanceKm(a: Coordinates, b: Coordinates) {
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-export function findDishes(catalogue: Catalogue, user: Profile, query: Search) {
+export function findDishes(catalogue: SearchCatalogue, user: Profile, query: Search) {
   validateSearch(user, query);
   const results = [];
   const city = query.city.trim().toLowerCase();
@@ -107,5 +113,6 @@ export function findDishes(catalogue: Catalogue, user: Profile, query: Search) {
       totalPaise: quote.totalPaise, etaMinutes: quote.etaMinutes, spiceLevel: item.spiceLevel
     });
   }
-  return results.sort((a, b) => a.etaMinutes - b.etaMinutes || a.totalPaise - b.totalPaise);
+  return results.sort((a, b) => a.etaMinutes - b.etaMinutes || a.totalPaise - b.totalPaise
+    || a.dishId.localeCompare(b.dishId));
 }

@@ -7,16 +7,21 @@ and estimated delivery time. Ordering and chat are planned.
 ## Run the application
 
 Use Node.js 24 LTS and npm. Prisma 7.10.1's compatibility check warns on
-Node 26. From the directory containing `package.json`, install the locked
-dependencies and start the development server.
+Node 26. From the directory containing `package.json`, configure the pooled
+`DATABASE_URL` for your seeded development branch in `.env`. See
+[Neon connectivity](#neon-connectivity) and the setup below for a fresh branch.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Extract the organizer's ZIP
-so these files exist locally. Raw data stays out of Git.
+Open [localhost:3000](http://localhost:3000). The homepage builds without
+database access. Each search reads PostgreSQL through the server. The deployed
+application needs no raw files. A missing connection produces a retry message.
+
+For seeding, verification, offline catalogue tests and the terminal catalogue
+demo, extract the organizer's ZIP locally. Raw data stays out of Git.
 
 ```text
 data/raw/twiggy_genie_v1/
@@ -25,10 +30,8 @@ data/raw/twiggy_genie_v1/
   intents.json
 ```
 
-Only the first two files are used by the web app. The catalogue tests also
-read `intents.json`. Without the menu files, the page still builds and loads.
-Search shows a catalogue error. Extract the files and retry. Restart the
-server after replacing an already loaded menu.
+The offline catalogue tests also read `intents.json`. The importer and
+verification commands only need the two menu files.
 
 The first search uses the Bengaluru demo point (12.9716, 77.5946). With the
 default filters, change the maximum delivery time from 30 to 25 minutes
@@ -44,19 +47,20 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm start` | Serve a completed production build |
 | `npm run typecheck` | Generate route types and run strict TypeScript checks without emitting JavaScript |
 | `npm run lint` | Check source and tests with ESLint |
-| `npm test` | Run unit and missing-catalogue tests without the dataset |
-| `npm run test:data` | Check catalogue rules and the search endpoint against the official v1 files |
+| `npm test` | Run offline unit, mapping and handler tests without the dataset |
+| `npm run test:data` | Check the rules and injected search handler against the official v1 files offline |
 | `npm run demo` | Run the synthetic cart example |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
 | `npm run db:check` | Run a read-only check of each Neon connection |
 | `npm run db:seed` | Import the local v1 restaurants and dishes into development Neon |
 | `npm run db:verify` | Compare the stored catalogue to the local v1 files in a read-only transaction |
+| `npm run db:search` | Compare the running local search API against the offline v1 results |
 | `npm run postinstall` | Regenerate Prisma Client manually if needed. npm also runs this during installation. |
 
-## Neon connectivity (Phase 1B.1)
+## Neon connectivity
 
-The web app and search tests still use local JSON. The connectivity
-check needs Neon credentials. Use a local `.env` at the repository root.
+Search needs the pooled connection. The connectivity check needs both
+Neon connections. Use a local `.env` at the repository root.
 If you already have one, keep it. The tracked `.env.example` lists the keys
 with empty values. Leave the LLM settings empty for this phase.
 
@@ -84,15 +88,15 @@ values are present locally and that network access to Neon is available.
 Normal npm installation generates TypeScript
 files in `src/generated/prisma/`, which Git ignores. Generation works without
 database credentials. The server-only module `src/lib/prisma.ts` reuses the
-runtime client across development reloads. The search route stays independent
-of this client until the persistence phase.
+runtime client across development reloads. The first validated search
+initializes it. Search results and restaurant availability are never cached.
 
 ## Development database and catalogue (Phase 1B.3)
 
 The [ten Prisma models](prisma/schema.prisma) and the
 [initial migration SQL](prisma/migrations/20261221124032_init_commerce/migration.sql)
 are deployed on the development branch of Neon. The v1 catalogue has been
-seeded and verified there. Search continues to read the official local files.
+seeded and verified there. An existing seeded branch needs no further import.
 
 The [database design](ARCHITECTURE.md#database-design-prepared-in-phase-1b2)
 explains the relationships, approval threshold, cart versions and order
@@ -168,8 +172,24 @@ amount. Use `upTo` to include it.
 Successful requests return HTTP 200 with a `results` array. Each match includes
 official dish and restaurant IDs, names, food kind, total in paise, ETA in
 minutes and spice level. No matches gives `{"results":[]}`. Errors include
-`error.code` and `error.message`. Invalid input returns HTTP 400 and an
-unavailable local catalogue returns HTTP 503.
+`error.code` and `error.message`. Invalid input returns HTTP 400 before
+database access. Missing configuration, database failures and invalid menu
+records return HTTP 503. Unexpected search errors return HTTP 500.
+
+### PostgreSQL search verification (Phase 1B.4)
+
+With the app running locally against seeded development Neon, run
+`npm run db:search` in another terminal. For a different local port use
+`npm run db:search -- 3001`. It compares the complete ordered HTTP response
+with the same handler using the local menu files. The 11 cases include the
+30- and 25-minute demos, diet, aliases, budget boundaries and quantity.
+This check needs live access through the app. Both ordinary test suites
+remain offline.
+
+The [repository](src/lib/search-catalogue.ts) reads open restaurants in
+the requested city and their menus. The existing commerce functions compute
+eligibility, price and ETA. Results sort by ETA, total paise and official
+dish ID. Search supports the fixed Bengaluru demo point and has no JSON fallback.
 
 ## Try the local example
 
@@ -230,12 +250,12 @@ does not run an AI agent, change a cart or place an order.
 - Working locally — Next.js search page and `POST /api/search` for the
   Bengaluru demo, diet and allergen checks, validated single-restaurant
   cart quotes, budget and ETA checks, the number of confirmations required,
-  and validated in-memory search over 120 restaurants and 3,000 dishes.
+  and PostgreSQL-backed search over open Bengaluru menus.
 - Database foundation — Prisma 7 client generation and read-only connectivity
   checks for pooled and direct Neon endpoints.
 - Development Neon — ten commerce tables, a repeatable v1 catalogue import
   and read-only verification against the original files.
-- Pending — switching search to PostgreSQL, remaining commerce endpoints,
+- Pending — remaining commerce endpoints,
   test tokens, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
@@ -268,3 +288,8 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   development Neon, checked the schema, added seed and verification scripts
   and five offline tests, then verified both imports. The second changed
   zero rows. Codex also checked updates and rollback in an in-memory database.
+- 21 Dec 2026 — In Phase 1B.4, Codex connected search to the pooled Prisma
+  client, added offline regressions and a live comparison command, and checked
+  11 searches against the JSON reference. Codex verified the homepage in
+  Chrome using an isolated build without raw files, including the missing
+  database configuration error state.

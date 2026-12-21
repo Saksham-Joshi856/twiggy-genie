@@ -6,6 +6,11 @@ const server = globalThis as typeof globalThis & {
   prisma?: ReturnType<typeof createPrismaClient>;
 };
 
-export const prisma = server.prisma ?? createPrismaClient(process.env.DATABASE_URL);
+let prisma = server.prisma;
 
-if (process.env.NODE_ENV !== "production") server.prisma = prisma;
+// Defer configuration until a validated request actually needs the database.
+export function getPrisma() {
+  prisma ??= createPrismaClient(process.env.DATABASE_URL);
+  if (process.env.NODE_ENV !== "production") server.prisma = prisma;
+  return prisma;
+}
