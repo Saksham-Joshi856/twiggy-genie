@@ -54,18 +54,41 @@ export function DishSearch() {
     runSearch();
   }
 
+  function applyQuickFilter(kind: "vegetarian" | "peanut-free" | "quick" | "spicy") {
+    const current = form.current;
+    if (!current) return;
+    if (kind === "vegetarian") {
+      current.querySelector<HTMLSelectElement>('select[name="diet"]')!.value = "veg";
+      current.querySelector<HTMLInputElement>('input[name="budgetRupees"]')!.value = "300";
+      current.querySelector<HTMLInputElement>('input[name="budgetMode"][value="under"]')!.checked = true;
+    }
+    if (kind === "peanut-free") {
+      current.querySelector<HTMLInputElement>('input[name="allergens"][value="peanut"]')!.checked = true;
+    }
+    if (kind === "quick") current.querySelector<HTMLInputElement>('input[name="maxMinutes"]')!.value = "30";
+    if (kind === "spicy") current.querySelector<HTMLInputElement>('input[name="minSpice"][value="4"]')!.checked = true;
+    submit();
+  }
+
   return (
     <div className="workspace">
       <form className="filters panel" ref={form} onSubmit={event => { event.preventDefault(); submit(); }}>
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-bold">
-            <span className="text-accent"><Icon name="sliders" size={21} /></span>Filters
-          </h2>
+          <div className="filter-title"><span className="filter-icon"><Icon name="sliders" size={19} /></span><h2>Fine-tune your search</h2></div>
           <button type="button" className="reset" onClick={() => {
             form.current?.reset();
             setSort("eta");
             submit();
           }}>Reset</button>
+        </div>
+        <div className="quick-filters" aria-label="Quick search presets">
+          <p>QUICK START</p>
+          <div className="quick-filter-list">
+            <button type="button" onClick={() => applyQuickFilter("vegetarian")}>Vegetarian under ₹300</button>
+            <button type="button" onClick={() => applyQuickFilter("peanut-free")}>Peanut-free</button>
+            <button type="button" onClick={() => applyQuickFilter("quick")}>Within 30 min</button>
+            <button type="button" onClick={() => applyQuickFilter("spicy")}>Extra spicy</button>
+          </div>
         </div>
 
         <label className="control search-box">
@@ -134,7 +157,7 @@ export function DishSearch() {
 
       <section aria-busy={loading} aria-label="Search results">
         <div className="results-header flex items-center justify-between gap-3">
-          <h1 aria-live="polite">Matching dishes {state.results && <span>{state.results.length}</span>}</h1>
+          <h2 aria-live="polite">Matching dishes {state.results && <span>{state.results.length}</span>}</h2>
           <label className="sort">
             <Icon name="sort" size={17} />
             <select aria-label="Sort dishes" value={sort} onChange={event => setSort(event.target.value)}>
