@@ -39,15 +39,32 @@ npm run demo:data
 ```
 
 The demo translates sample request 1 into filters by hand. At the example
-Bengaluru coordinates, four dishes satisfy all filters. The fastest is D2114
-at R085 for ₹272 in 20 minutes. This is a catalogue search. It does not run
-an AI agent, change a cart or place an order.
+Bengaluru coordinates, four dishes meet the 30-minute limit. The fastest is
+D2114 at R085 for ₹272 in 20 minutes. The catalogue tests also check a
+25-minute limit, which leaves only D2114. This is a catalogue search. It
+does not run an AI agent, change a cart or place an order.
+
+## Commerce validation
+
+- The importer accepts the seven official allergen tags. Profiles can also
+  use aliases such as `soya` for `soy` and `groundnut` for `peanut`. Matching
+  ignores case and extra whitespace.
+- An empty list means no allergens are declared. Missing or blank data
+  produces `MISSING_ALLERGEN_DATA`. Unsupported or ambiguous labels such as
+  `nuts` produce `UNSUPPORTED_ALLERGEN` and need clarification.
+- `findDishes` checks the city, coordinates, filters, profile budget and
+  allergen list before scanning the catalogue. Invalid inputs raise a
+  `RangeError` identifying the field. A valid search with no matches returns
+  `[]`. Spice levels are integers from 0 to 5. Ratings can include decimals.
+- Prices and quantities must be positive integers. Budgets in paise and
+  time limits in minutes can be zero. A ₹300 dish exceeds a strict limit
+  of 29,999 paise and fits an inclusive limit of 30,000 paise.
 
 ## Implementation status
 
-- Working locally — diet and allergen checks, single-restaurant cart quotes,
-  budget and ETA checks, the number of confirmations required, and in-memory
-  search over all 120 restaurants and 3,000 dishes.
+- Working locally — diet and allergen checks, validated single-restaurant
+  cart quotes, budget and ETA checks, the number of confirmations required,
+  and validated in-memory search over 120 restaurants and 3,000 dishes.
 - Next — persist the validated catalogue, profiles, carts and orders in Postgres.
 - Pending — HTTP API, test tokens, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
@@ -62,3 +79,6 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   rules, example, documentation and unit tests, and ran the local checks.
 - 21 Dec 2026 — Codex inspected the supplied v1 data, added the loader and
   distance-based search, and ran the catalogue checks.
+- 21 Dec 2026 — Codex audited the local commerce code and dataset. In Phase
+  0.1, Codex wrote regression tests before fixing allergen matching, search
+  validation and zero-price quotes, then ran the tests and demos.

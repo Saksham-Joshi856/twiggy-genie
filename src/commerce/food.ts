@@ -24,30 +24,45 @@ function fitsDiet(diet: Diet, food: Food): boolean {
   }
 }
 
+// Imported records must use the exact v1 tags. Profiles may also use aliases.
+const officialAllergens = new Set(["peanut", "tree_nut", "egg", "dairy", "shellfish", "gluten", "soy"]);
+
+export function isOfficialAllergen(tag: string) {
+  return officialAllergens.has(tag);
+}
+
 function normalize(label: string) {
-  const key = label.trim().toLowerCase();
+  const key = label.trim().toLowerCase().replace(/\s+/g, " ");
   if (["peanuts", "groundnut", "groundnuts"].includes(key)) return "peanut";
   if (key === "eggs") return "egg";
   if (key === "milk") return "dairy";
+  if (key === "soya") return "soy";
   if (["tree nut", "tree nuts", "tree_nuts", "tree-nut", "tree-nuts"].includes(key)) return "tree_nut";
   return key;
 }
 
-function validLabels(value: unknown): value is string[] {
-  return Array.isArray(value) &&
-    value.every(label => typeof label === "string" && label.trim().length > 0);
+export function normalizeAllergens(value: unknown): Set<string> | "MISSING_ALLERGEN_DATA" | "UNSUPPORTED_ALLERGEN" {
+  if (!Array.isArray(value)) return "MISSING_ALLERGEN_DATA";
+  const tags = new Set<string>();
+  for (const label of value) {
+    if (typeof label !== "string" || !label.trim()) return "MISSING_ALLERGEN_DATA";
+    const tag = normalize(label);
+    if (!isOfficialAllergen(tag)) return "UNSUPPORTED_ALLERGEN";
+    tags.add(tag);
+  }
+  return tags;
 }
 
 export function foodConflict(profile: Profile, food: Food) {
   if (!fitsDiet(profile.diet, food)) return "DIET";
-  if (!validLabels(food.allergens) || !validLabels(profile.allergens)) {
-    return "MISSING_ALLERGEN_DATA";
-  }
+  const ingredients = normalizeAllergens(food.allergens);
+  if (typeof ingredients === "string") return ingredients;
+  const allergies = normalizeAllergens(profile.allergens);
+  if (typeof allergies === "string") return allergies;
 
-  const ingredients = new Set(food.allergens.map(normalize));
   if (food.kind === "egg") ingredients.add("egg");
-  if (profile.allergens.some(label => ingredients.has(normalize(label)))) {
-    return "ALLERGEN";
+  for (const tag of allergies) {
+    if (ingredients.has(tag)) return "ALLERGEN";
   }
   return null;
 }

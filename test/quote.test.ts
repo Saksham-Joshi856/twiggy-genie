@@ -71,3 +71,20 @@ test("only totals strictly above ₹2,000 require two confirmations", () => {
   assert.equal(quote(200000).confirmationsNeeded, 1);
   assert.equal(quote(200001).confirmationsNeeded, 2);
 });
+
+test("a zero-priced dish cannot produce a quote", () => {
+  const free = { ...line, dish: { ...dish, pricePaise: 0 } };
+  assert.equal(quoteCart(user, shop, [free]).error, "INVALID_LINE");
+});
+
+test("unsupported profile allergens block the cart", () => {
+  assert.equal(quoteCart({ ...user, allergens: ["nuts"] }, shop, [line]).error, "UNSUPPORTED_ALLERGEN");
+});
+
+test("under ₹300 excludes exactly ₹300 while up to ₹300 includes it", () => {
+  const lunch = { ...line, dish: { ...dish, pricePaise: 30_000 } };
+  assert.equal(quoteCart(user, shop, [lunch], { maxPaise: 29_999 }).error, "OVER_BUDGET");
+  assert.deepEqual(quoteCart(user, shop, [lunch], { maxPaise: 30_000 }), {
+    totalPaise: 30_000, etaMinutes: 30, confirmationsNeeded: 1
+  });
+});

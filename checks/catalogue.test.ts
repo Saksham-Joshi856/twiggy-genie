@@ -112,3 +112,14 @@ test("a Pune office order needs a budget change before the second-approval rule 
   const increased = { ...office, budgetPaise: 300000 };
   assert.equal(quoteCart(increased, shop, lines).confirmationsNeeded, 2);
 });
+
+test("the Bengaluru demo with a 25-minute limit returns only D2114 at 20 minutes", () => {
+  const matches = findDishes(data, user, { ...bengaluru, minSpice: 4, maxPaise: 29_999, maxMinutes: 25 });
+  assert.deepEqual(matches.map(row => [row.dishId, row.etaMinutes]), [["D2114", 20]]);
+});
+
+test("a soya allergy filters out the same Bengaluru Chinese dishes as soy", () => {
+  const query = { ...bengaluru, cuisine: "Chinese" };
+  assert.ok(findDishes(data, user, query).length > 0);
+  assert.deepEqual(findDishes(data, { ...user, allergens: [" SOYA "] }, query), []);
+});

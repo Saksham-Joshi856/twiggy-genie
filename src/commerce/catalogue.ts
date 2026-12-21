@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isOfficialAllergen } from "./food.ts";
 import type { Dish } from "./quote.ts";
 
 export type Coordinates = { lat: number; lng: number };
@@ -15,8 +16,6 @@ export type Catalogue = {
   restaurants: Map<string, Restaurant>;
   dishes: Map<string, MenuItem>;
 };
-
-const tags = new Set(["peanut", "tree_nut", "egg", "dairy", "shellfish", "gluten", "soy"]);
 
 function rows(path: string) {
   const data: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -58,7 +57,7 @@ export function loadCatalogue(folder = "data/raw/twiggy_genie_v1"): Catalogue {
     assert(hasText(row.name) && inRange(row.rating, 0, 5), id);
     assert(["veg", "egg", "nonveg"].includes(row.veg_type), id);
     assert(typeof row.jain_friendly === "boolean" && (!row.jain_friendly || row.veg_type === "veg"), id);
-    assert(Array.isArray(row.allergens) && row.allergens.every((tag: string) => tags.has(tag)), id + " has invalid allergen data");
+    assert(Array.isArray(row.allergens) && row.allergens.every(isOfficialAllergen), id + " has invalid allergen data");
     // v1 includes level 0, even though the accompanying README says 1 to 5.
     assert(Number.isInteger(row.spice_level) && inRange(row.spice_level, 0, 5), id);
     assert(Number.isSafeInteger(row.prep_minutes) && row.prep_minutes >= 0, id);

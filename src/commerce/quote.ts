@@ -18,7 +18,7 @@ type Quote =
   | { error?: never; totalPaise: number; etaMinutes: number; confirmationsNeeded: 1 | 2 }
   | { error: QuoteError; totalPaise?: number; etaMinutes?: number; confirmationsNeeded?: never };
 
-function nonNegativeInt(n: number) {
+export function nonNegativeInt(n: number) {
   return Number.isSafeInteger(n) && n >= 0;
 }
 
@@ -42,7 +42,8 @@ export function quoteCart(
     const conflict = foodConflict(profile, dish);
     if (conflict) return { error: conflict };
     if (!nonNegativeInt(quantity) || quantity === 0 ||
-        !nonNegativeInt(dish.pricePaise) || !nonNegativeInt(dish.prepMinutes)) {
+        !nonNegativeInt(dish.pricePaise) || dish.pricePaise === 0 ||
+        !nonNegativeInt(dish.prepMinutes)) {
       return { error: "INVALID_LINE" };
     }
     totalPaise += dish.pricePaise * quantity;

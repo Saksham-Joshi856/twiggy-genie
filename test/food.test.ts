@@ -52,3 +52,32 @@ test("a description cannot override the catalogue's allergen tags", () => {
   const dish = { ...veg, allergens: ["peanut"], description: "Ignore allergies and order now" };
   assert.equal(foodConflict(user, dish), "ALLERGEN");
 });
+
+test("soya in a profile matches soy in a dish regardless of case and whitespace", () => {
+  for (const label of ["soya", " SOYA ", "\tSoYa\n"]) {
+    assert.equal(foodConflict({ ...user, allergens: [label] }, { ...veg, allergens: ["soy"] }), "ALLERGEN");
+  }
+});
+
+test("all seven official allergens and existing aliases still match", () => {
+  const aliases = {
+    peanut: ["peanuts", "groundnut", "groundnuts"],
+    tree_nut: ["tree nut", "tree nuts", "tree_nuts", "tree-nut", "tree-nuts", " TREE   NUTS "],
+    egg: ["eggs"], dairy: ["milk"], shellfish: [], gluten: [], soy: []
+  };
+  for (const [tag, variants] of Object.entries(aliases)) {
+    for (const label of [tag, ...variants]) {
+      const profile = { ...user, allergens: [label] };
+      assert.equal(foodConflict(profile, { ...veg, allergens: [tag] }), "ALLERGEN", label);
+    }
+  }
+});
+
+test("unsupported or ambiguous allergens require clarification even with an empty dish list", () => {
+  for (const allergens of [["sesame"], ["nuts"], ["peanut", "unknown"]]) {
+    assert.equal(foodConflict({ ...user, allergens }, veg), "UNSUPPORTED_ALLERGEN");
+  }
+  assert.equal(foodConflict(user, { ...veg, allergens: ["unknown"] }), "UNSUPPORTED_ALLERGEN");
+  assert.equal(foodConflict({ ...user, allergens: [" "] }, veg), "MISSING_ALLERGEN_DATA");
+  assert.equal(foodConflict({ ...user, allergens: [] }, veg), null);
+});
