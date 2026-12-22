@@ -11,7 +11,7 @@ The password code uses Node's built-in async Argon2id. Prisma 7.10.1 warns on
 Node 26. From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
-check that your development database has both migrations applied.
+check that your development database has all three migrations applied.
 
 ```sh
 npm ci
@@ -111,12 +111,19 @@ that branch and the same database. Check the branch in Neon before running
 any writes. Matching hostnames alone cannot identify production. Inspect
 the target schema in Neon and run `npx prisma migrate status` to review
 pending migrations.
-For a fresh database expect `20261221124032_init_commerce` followed by
-[`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql).
-A seeded Day 1 branch should only have the second migration pending.
+For a fresh database expect three migrations, in order.
+
+1. `20261221124032_init_commerce`
+2. [`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql)
+3. [`20261222164000_profile_delivery_limit`](prisma/migrations/20261222164000_profile_delivery_limit/migration.sql)
+
+On a branch already running the account and token changes, only the third
+migration should be pending. It adds a delivery time limit, sets 60 minutes
+for existing registered accounts and leaves evaluation profiles uncapped.
+
 Stop on unexpected objects or migrations. Prisma deploy applies **all**
-pending migrations. Stop the old app before migrating since new credentials
-must specify a kind. Restart it after regenerating Prisma Client.
+pending migrations. Stop the old app before migrating so it cannot write a
+profile without a delivery limit. Restart after regenerating Prisma Client.
 
 ```sh
 npx prisma migrate deploy
@@ -157,8 +164,8 @@ validation, generation, connectivity and the application tests still pass.
 
 Open **Sign in → Create account**. For local testing use a made-up address
 and a unique test password of 12–128 characters. Choose a city, dietary
-preference, budget and allergens. **Profile** lets you edit preferences or
-sign out. Registration signs you in. Guests can still search.
+preference, budget, maximum delivery time and allergens. **Profile** lets
+you edit preferences or sign out. Registration signs you in. Guests can still search.
 
 The token migration classifies existing credentials by account type.
 No repeat seed, new environment variables or packages are required.
@@ -168,10 +175,11 @@ Origin. Serve the UI and API on the same origin.
 
 | Method and path | Purpose |
 | --- | --- |
-| POST /api/auth/signup | Register with name, email, password, city, deliveryAddress, diet, allergens and budget in rupees |
+| POST /api/auth/signup | Register with name, email, password, city, deliveryAddress, diet, allergens, rupee budget and optional maxDeliveryMinutes |
 | POST /api/auth/login | Sign in with email and password |
 | GET /api/auth/session | Read the current name and profile or a null user |
-| PUT /api/profile | Replace the signed-in user's city, deliveryAddress, diet, allergens and budget |
+| GET /api/profile | Read the authenticated owner's profile with a browser session or bearer token |
+| PUT /api/profile | Save delivery details and preferences from the signed-in browser |
 | POST /api/auth/logout | Revoke the current browser session |
 | GET /api/auth/tokens | List active personal token metadata for this browser account |
 | POST /api/auth/tokens | Send `{"label":"My laptop"}` and receive the new token and its metadata once |
@@ -190,7 +198,7 @@ enter real details or reuse either password elsewhere.
 | Aarav | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, exclude peanut, ₹300 |
 | Meera | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, exclude dairy, ₹500 |
 
-Run the following after applying both schema migrations. It reads the
+Run the following after applying all three schema migrations. It reads the
 connection settings and prints the endpoint ID and database without
 connecting to the database.
 
@@ -210,8 +218,41 @@ There is no automatic demo seed during install, build or server startup.
 Sign in to each account in a separate browser profile. Check that the
 cities and filters differ. Changes in one account should leave the other
 unchanged. Existing users can sign in with their current password. Their
-first successful password login upgrades the stored scrypt hash. There
-is no password reset, new database migration or catalogue reload for this step.
+first successful password login upgrades the stored scrypt hash. The upgrade
+needs no password reset or catalogue reload.
+
+### Profile and delivery time
+
+Open **Profile** to fetch the current settings. The response from
+`GET /api/profile` contains `profile` with the saved fields and the budget
+as integer `budgetPaise`. Requests without valid credentials return 401.
+The owner comes from the credential. Both profile routes reject query parameters.
+
+Save the full form with `PUT /api/profile` using a same-origin browser session.
+It returns the updated `user` including `user.profile`. An example request body follows.
+
+```json
+{
+  "city": "Pune",
+  "deliveryAddress": "Demo Gate 2",
+  "diet": "veg",
+  "allergens": ["peanut"],
+  "budget": "450.00",
+  "maxDeliveryMinutes": 25
+}
+```
+
+Registration starts at 60 minutes unless a different limit is supplied.
+Use a whole number from 1 to 1,440. An older form that omits the field on
+update keeps the stored limit. Personal and evaluation tokens can read
+settings and search but cannot edit the owner's restrictions.
+
+To check this locally, sign in to a private test account and save the example.
+Reload and check that **Max delivery** still shows 25. Try **Within 30 min**
+and **Reset**. Both must respect 25. In the supplied v1 catalogue this
+example returns 46 matches at 25 minutes and 18 at 20 with all other
+filters at their signed-in defaults. Open the profile in a separate account
+and confirm that its delivery time stayed unchanged.
 
 ### Personal tokens
 
@@ -262,6 +303,18 @@ host and add distributed request limits and expired evaluation-user cleanup.
 Current throttling is per server process. Expiry prevents use of old tokens
 but does not delete rows.
 
+## Browsing dishes
+
+The six-city catalogue contains 3,000 menu entries. The count above the cards
+covers the current search only. For example, **Showing 12 of 46 dishes**
+means 46 entries passed the filters. **Show more dishes** reveals up to
+12 more at a time. Changing the sort uses all matches, including those
+outside the first batch. A new search starts at the first batch again.
+
+This is a display limit. The browser still receives the complete filtered
+response from `POST /api/search`. With a larger catalogue, server-side
+pagination could also reduce the amount transferred.
+
 ## Search API
 
 Send JSON to `POST /api/search`. This example uses the default filters.
@@ -288,10 +341,18 @@ when there are no restrictions. Budgets accept a decimal string or number
 with at most two decimal places. The default `under` excludes the exact
 amount. Use `upTo` to include it.
 
+An authenticated search can send `{}` to use the saved city, diet, allergen
+exclusions, inclusive budget and delivery time. Minimum spice defaults to 0.
+Supplying `maxMinutes` can shorten the saved time. A 25-minute profile
+allows an ETA of exactly 25, even when the request allows 60. Evaluation
+profiles have `maxDeliveryMinutes: null` and use the request's time limit
+when supplied. Guest requests still require the fields in the example
+apart from the optional budget mode.
+
 Successful requests return HTTP 200 with a `results` array. Each match includes
 official dish and restaurant IDs, names, food kind, total in paise, ETA in
 minutes and spice level. No matches gives `{"results":[]}`. Errors include
-`error.code` and `error.message`. Malformed filters return HTTP 400 before database access. A saved city
+`error.code` and `error.message`. Malformed filters return HTTP 400 before loading menus. A saved city
 mismatch returns HTTP 400 after authentication. Missing configuration, database failures and invalid menu
 records return HTTP 503. Unexpected search errors return HTTP 500.
 
@@ -374,7 +435,7 @@ does not run an AI agent, change a cart or place an order.
   checks for pooled and direct Neon endpoints.
 - Development Neon — ten commerce tables, a repeatable v1 catalogue import
   and read-only verification against the original files.
-- Implemented — registration, sign-in, profile edits, sign-out, personal tokens and evaluation tokens.
+- Implemented — registration, sign-in, profile reads and edits, saved delivery limits, sign-out, personal tokens and evaluation tokens.
 - Pending — remaining commerce endpoints, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
@@ -439,3 +500,20 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   of Neon created two accounts. The second found both and created none.
   He signed in to the accounts in separate normal and incognito windows.
   Public deployment and live verification are pending.
+- 22 Dec 2026 — Codex implemented profile reads and saved delivery limits.
+  All 65 unit/API tests and 27 catalogue checks passed along with Prisma
+  validation and generation, typecheck, lint and build. The development
+  server returned 401 for a profile read without credentials.
+- The production build passed 11 search comparisons against disposable
+  PostgreSQL. A personal token asking for a wider diet, ₹1,400 and 60 minutes
+  returned the same 46 dishes as the saved Pune profile at ₹450 and 25 minutes.
+  Reducing the time to 20 minutes left 18. Chromium verified a profile edit,
+  reset, reload, a retry after a failed read and sign-in recovery across tabs.
+  These local results still need Windows, development Neon and live checks.
+- 22 Dec 2026 — Codex replaced the small count badge with a plain-language
+  summary and added a button to reveal 12 more dishes. All 68 unit/API
+  tests, 27 catalogue checks, typecheck, lint and build passed locally.
+  Chromium with disposable PostgreSQL showed 285, 46 and 18 matches at
+  60, 25 and 20 minutes. Expanding and sorting made no extra search request.
+  The checks included phone widths of 320 and 390 px, reset, sign-out,
+  one match and no matches. Windows and live UI verification remain pending.

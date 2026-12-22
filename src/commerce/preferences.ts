@@ -16,10 +16,18 @@ export const allergenLabels = {
 };
 export const dietLabels = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-vegetarian" };
 
+export const defaultDeliveryMinutes = 60;
+export const maxDeliveryWindow = 1440;
+
+export function validDeliveryMinutes(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= maxDeliveryWindow;
+}
+
 export type City = keyof typeof destinations;
 export type Preferences = Omit<Profile, "allergens"> & {
   city: City;
   deliveryAddress: string;
+  maxDeliveryMinutes: number | null;
   allergens: (keyof typeof allergenLabels)[];
 };
 export type Viewer = { name: string; profile: Preferences };
@@ -44,7 +52,8 @@ export function toPaise(value: unknown) {
 }
 
 export function parsePreferences(data: Record<string, unknown>, evaluation = false): Preferences | null {
-  const { city, diet, allergens, budget, deliveryAddress } = data;
+  const { city, diet, allergens, budget, deliveryAddress, maxDeliveryMinutes = defaultDeliveryMinutes } = data;
+  if (!validDeliveryMinutes(maxDeliveryMinutes)) return null;
   if (!isCity(city) || (diet !== "jain" && diet !== "veg" && diet !== "eggetarian" && diet !== "nonveg")) return null;
   const tags = normalizeAllergens(allergens);
   const budgetPaise = toPaise(budget);
@@ -54,6 +63,7 @@ export function parsePreferences(data: Record<string, unknown>, evaluation = fal
   if (!address || address.length > 300) return null;
   return {
     city, diet, budgetPaise, deliveryAddress: address,
+    maxDeliveryMinutes: evaluation ? null : maxDeliveryMinutes,
     allergens: (Object.keys(allergenLabels) as Preferences["allergens"]).filter(tag => tags.has(tag))
   };
 }

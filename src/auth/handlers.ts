@@ -4,7 +4,7 @@ import { parsePreferences, type Viewer } from "../commerce/preferences.ts";
 import type { AccountStore, Identity } from "./store.ts";
 
 const cookieName = "twiggy_session";
-const profileFields = ["city", "diet", "allergens", "budget", "deliveryAddress"];
+const profileFields = ["city", "diet", "allergens", "budget", "deliveryAddress", "maxDeliveryMinutes"];
 
 function json(data: unknown, status = 200, cookie?: string) {
   const headers = new Headers({ "Cache-Control": "private, no-store" });
@@ -96,7 +96,7 @@ function tooMany(key: string, limit: number) {
   return false;
 }
 
-const invalidProfile = "Check the city, diet, declared allergens, address and rupee budget.";
+const invalidProfile = "Check the city, diet, allergens, address, rupee budget and delivery time.";
 const retry = "Too many attempts. Try again in a minute.";
 
 export async function handleAccount(request: Request, action: string, store: AccountStore) {
@@ -117,6 +117,13 @@ export async function handleAccount(request: Request, action: string, store: Acc
         ? cookie(request, "", 0) : undefined);
       const token = request.headers.has("authorization") ? undefined : webToken(request);
       return json({ user: publicViewer(user, token) });
+    }
+
+    if (action === "readProfile") {
+      const user = await requireUser(request, store);
+      if (user instanceof Response) return user;
+      if (new URL(request.url).search) return error(400, "Profile requests take no parameters.");
+      return json({ profile: user.profile });
     }
 
     if (action === "listTokens") {
@@ -162,8 +169,10 @@ export async function handleAccount(request: Request, action: string, store: Acc
         if (!await store.revokePersonal(user.id, body.id)) return error(404, "Token unavailable.");
         return json({ revoked: true });
       }
+      if (new URL(request.url).search) return error(400, "Profile requests take no parameters.");
       const body = await bodyOf(request, profileFields);
-      const profile = body && parsePreferences(body);
+      // Older forms omit the delivery field. Keep the saved limit in that case.
+      const profile = body && parsePreferences({ maxDeliveryMinutes: user.profile.maxDeliveryMinutes, ...body });
       if (!profile) return error(400, invalidProfile);
       await store.update(user.id, profile);
       return json({ user: publicViewer({ ...user, profile }, webToken(request)) });

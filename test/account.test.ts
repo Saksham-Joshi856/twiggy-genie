@@ -342,3 +342,129 @@ test("signup cannot claim a reserved demo email before seeding", async () => {
   assert.equal(users.size, 0);
   assert.equal(sessions.size, 0);
 });
+
+function readProfile(store: AccountStore, headers: Record<string, string>, query = "") {
+  return handleAccount(new Request(origin + "/api/profile" + query, { headers }), "readProfile", store);
+}
+
+function saveProfile(store: AccountStore, headers: Record<string, string>, body: object) {
+  return handleAccount(new Request(origin + "/api/profile", {
+    method: "PUT", headers: { origin, "content-type": "application/json", ...headers },
+    body: JSON.stringify(body)
+  }), "profile", store);
+}
+
+test("profile reads and writes stay with the current account across browser and token requests", async () => {
+  const { store } = memory();
+  const a = await browser(store, "profile-a@example.test");
+  const b = await browser(store, "profile-b@example.test");
+  const token = await (await handleAccount(request({ label: "Reader" }, a), "createToken", store)).json();
+  const bearer = { authorization: "Bearer " + token.token };
+  const stale = { ...a, cookie: b.cookie };
+  const edit = { ...profile, city: "Delhi", deliveryAddress: "  Gate 2  ", diet: "eggetarian",
+    allergens: ["soya", "milk", "dairy"], budget: "299.99", maxDeliveryMinutes: 25 };
+  const invalid: Record<string, string>[] = [{}, stale, { cookie: a.cookie, authorization: "Bearer invalid" }];
+  for (const headers of invalid) {
+    assert.equal((await readProfile(store, headers)).status, 401);
+  }
+  assert.equal((await readProfile(store, a, "?userId=profile-b")).status, 400);
+  assert.equal((await saveProfile(store, stale, edit)).status, 401);
+  assert.equal((await saveProfile(store, bearer, edit)).status, 403);
+  assert.equal((await saveProfile(store, a, edit)).status, 200);
+  const res = await readProfile(store, bearer);
+  assert.match(res.headers.get("cache-control")!, /no-store/);
+  const expected = { profile: { city: "Delhi", deliveryAddress: "Gate 2", diet: "eggetarian",
+    allergens: ["dairy", "soy"], budgetPaise: 29999, maxDeliveryMinutes: 25 } };
+  assert.deepEqual(await res.json(), expected);
+  assert.deepEqual(await (await readProfile(store, a)).json(), expected);
+  const other = (await (await readProfile(store, b)).json()).profile;
+  assert.equal(other.city, "Pune");
+  assert.equal(other.maxDeliveryMinutes, 60);
+  await handleAccount(request({ id: token.info.id }, a), "revokeToken", store);
+  assert.equal((await readProfile(store, bearer)).status, 401);
+});
+
+test("profile times are whole minutes, invalid edits leave the profile intact and older forms keep the limit", async () => {
+  const { store } = memory();
+  const owner = await browser(store, "minutes@example.test");
+  const edit = { ...profile, deliveryAddress: "Demo 2" };
+  for (const maxDeliveryMinutes of [1440, 1, 22]) {
+    const result = await saveProfile(store, owner, { ...edit, maxDeliveryMinutes });
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).user.profile.maxDeliveryMinutes, maxDeliveryMinutes);
+  }
+  for (const maxDeliveryMinutes of [null, true, 0, -1, 5.1, 1441, "30", ""]) {
+    const result = await saveProfile(store, owner, { ...edit, budget: 1000, maxDeliveryMinutes });
+    assert.equal(result.status, 400);
+  }
+  assert.equal((await (await readProfile(store, owner)).json()).profile.budgetPaise, 50000);
+  const legacy = await saveProfile(store, owner, { ...edit, budget: 400 });
+  assert.equal((await legacy.json()).user.profile.maxDeliveryMinutes, 22);
+  assert.equal((await handleAccount(request({ ...signup, maxDeliveryMinutes: 0 }), "signup", store)).status, 400);
+});
+
+test("signed-in searches use saved limits by default and can only narrow them", async () => {
+  const { store } = memory();
+  const owner = await browser(store, "search-defaults@example.test");
+  const edit = { ...profile, deliveryAddress: "Demo", maxDeliveryMinutes: 25 };
+  const shop = { id: "R001", name: "Cafe", cuisine: "Healthy", city: "Pune", lat: 18.5204, lng: 73.8567, rating: 4, open: true };
+  const dish = { id: "exact", restaurantId: shop.id, kind: "veg" as const, jainFriendly: false,
+    prepMinutes: 25, pricePaise: 50000, name: "Lunch", allergens: [] as string[], spiceLevel: 0 };
+  const rows = [dish, { ...dish, id: "slow", prepMinutes: 26 }, { ...dish, id: "meat", kind: "meat" as const },
+    { ...dish, id: "dairy", allergens: ["dairy"] }, { ...dish, id: "over", pricePaise: 50001 }];
+  const provider = async () => ({ restaurants: new Map([[shop.id, shop]]), dishes: new Map(rows.map(row => [row.id, row])) });
+  const ids = async (body: object) => {
+    const result = await handleSearch(request(body, owner), provider, store);
+    assert.equal(result.status, 200);
+    return (await result.json()).results.map((row: { dishId: string }) => row.dishId);
+  };
+  assert.equal((await saveProfile(store, owner, edit)).status, 200);
+  assert.deepEqual(await ids({}), ["exact"]);
+  assert.deepEqual(await ids({ diet: "nonveg", allergens: [], budgetRupees: 999, maxMinutes: 90 }), ["exact"]);
+  assert.deepEqual(await ids({ maxMinutes: 24 }), []);
+  assert.deepEqual(await ids({ budgetRupees: 500, budgetMode: "under" }), []);
+  for (const invalid of [{ maxMinutes: null }, { maxMinutes: 25.5 }, { diet: null }, { city: "Mumbai" }]) {
+    assert.equal((await handleSearch(request(invalid, owner), provider, store)).status, 400);
+  }
+  assert.equal((await saveProfile(store, owner, { ...edit, maxDeliveryMinutes: 26 })).status, 200);
+  assert.deepEqual(await ids({}), ["exact", "slow"]);
+  assert.equal((await handleSearch(request({}), provider, store)).status, 400);
+});
+
+test("evaluation accounts have no implicit delivery limit and cannot edit their profile", async () => {
+  const { store } = memory();
+  const result = await handleAccount(request(profile), "eval", store);
+  const bearer = { authorization: "Bearer " + (await result.json()).token };
+  const read = await readProfile(store, bearer);
+  assert.equal(read.status, 200);
+  assert.equal((await read.json()).profile.maxDeliveryMinutes, null);
+  assert.equal((await saveProfile(store, bearer, { ...profile, deliveryAddress: "Example" })).status, 403);
+  const extra = await handleAccount(request({ ...profile, maxDeliveryMinutes: 30 }), "eval", store);
+  assert.equal(extra.status, 400);
+});
+
+test("a failed profile lookup cannot fall back to public search", async () => {
+  const { store } = memory();
+  const owner = await browser(store, "unavailable@example.test");
+  store.resolve = async () => { throw new Error("internal database details"); };
+  const read = await readProfile(store, owner);
+  assert.equal(read.status, 503);
+  assert.doesNotMatch(await read.text(), /internal database/);
+  const result = await handleSearch(request({}, owner), async () => assert.fail("Unexpected menu read"), store);
+  assert.equal(result.status, 503);
+  assert.equal((await result.json()).error.code, "ACCOUNT_UNAVAILABLE");
+});
+
+test("profile updates round-trip the six cities, four diets and seven allergen groups", async () => {
+  const { store } = memory();
+  const owner = await browser(store, "cities@example.test");
+  const cities = ["Pune", "Bengaluru", "Mumbai", "Delhi", "Chennai", "Hyderabad"];
+  const diets = ["veg", "jain", "eggetarian", "nonveg"];
+  const allergens = ["peanut", "tree_nut", "dairy", "egg", "soy", "gluten", "shellfish"];
+  for (const [i, city] of cities.entries()) {
+    const diet = diets[i % diets.length];
+    const edit = { city, diet, allergens, deliveryAddress: city + " Gate", maxDeliveryMinutes: 30 };
+    assert.equal((await saveProfile(store, owner, { ...edit, budget: 450 })).status, 200);
+    assert.deepEqual(await (await readProfile(store, owner)).json(), { profile: { ...edit, budgetPaise: 45000 } });
+  }
+});

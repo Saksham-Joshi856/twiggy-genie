@@ -63,17 +63,18 @@ model User {
 }
 
 model Profile {
-  userId          String     @id @db.Uuid
-  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  city            String
-  deliveryAddress String?
-  lat             Float?
-  lng             Float?
-  diet            Diet
-  allergens       Allergen[]
-  budgetPaise     Int
-  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+  userId             String     @id @db.Uuid
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  city               String
+  deliveryAddress    String?
+  lat                Float?
+  lng                Float?
+  diet               Diet
+  allergens          Allergen[]
+  budgetPaise        Int
+  maxDeliveryMinutes Int?
+  createdAt          DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @db.Timestamptz(3)
 }
 
 enum TokenKind {

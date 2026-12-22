@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { allergenLabels, destinations, dietLabels, type City, type Viewer } from "../commerce/preferences";
+import {
+  allergenLabels, defaultDeliveryMinutes, destinations, dietLabels, maxDeliveryWindow, type City, type Viewer
+} from "../commerce/preferences";
 
 import { PersonalTokens } from "./personal-tokens";
 
@@ -28,6 +30,8 @@ const titles = { login: "Sign in", signup: "Create account", profile: "Your prof
 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const profileRead = useRef<AbortController | null>(null);
+  const [readState, setReadState] = useState<"ready" | "loading" | "failed">("ready");
   const [user, setUser] = useState<Account["user"]>(null);
   const [expired, setExpired] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -38,6 +42,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
 
   const expire = useCallback(() => {
+    profileRead.current?.abort();
+    setReadState("ready");
     setExpired(true);
     setTokensOpen(false);
     setUser(null);
@@ -62,10 +68,30 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   const profile = user?.profile;
   const city = profile?.city ?? guestCity;
-  function open() {
+  async function open() {
     setMode(user ? "profile" : "login");
     setMessage("");
     dialog.current?.showModal();
+    if (!user) return;
+
+    // A different tab may have edited the profile or switched accounts.
+    const controller = new AbortController();
+    profileRead.current = controller;
+    setReadState("loading");
+    try {
+      const response = await fetch("/api/profile", {
+        cache: "no-store", signal: controller.signal, headers: { "X-Twiggy-View": user.viewKey }
+      });
+      if (controller.signal.aborted) return;
+      if (response.status === 401) return expire();
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      setUser({ ...user, profile: data.profile });
+      setReadState("ready");
+    } catch {
+      if (!controller.signal.aborted) setReadState("failed");
+    }
   }
 
   async function send(action: Mode | "logout", payload: object) {
@@ -100,7 +126,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const body = Object.fromEntries(fields);
-    void send(mode, mode === "login" ? body : { ...body, allergens: fields.getAll("allergens") });
+    void send(mode, mode === "login" ? body : {
+      ...body, allergens: fields.getAll("allergens"), maxDeliveryMinutes: Number(fields.get("maxDeliveryMinutes"))
+    });
   }
 
   return (
@@ -108,6 +136,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       {children}
       <dialog ref={dialog} className="account-dialog" aria-labelledby="account-title"
         onClose={() => {
+          profileRead.current?.abort();
+          setReadState("ready");
           setTokensOpen(false);
           dialog.current?.querySelector("form")?.reset();
         }}>
@@ -118,6 +148,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         {user?.publicDemo && <p role="note" className="mb-3 text-sm">
           Shared demo account. Use fictional details only. Other visitors can see changes and revoke tokens.
         </p>}
+        {readState === "loading" && <p role="status">Loading your profile…</p>}
+        {readState === "failed" && <div role="alert">
+          Could not load your profile. <button type="button" className="account-toggle" onClick={open}>Retry</button>
+        </div>}
+        {readState === "ready" &&
         <form hidden={tokensOpen} key={mode} onSubmit={save}>
           {mode === "signup" && <label>Name<input name="name" required maxLength={80} autoComplete="name" /></label>}
           {mode !== "profile" && <>
@@ -139,6 +174,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             </select></label>
             <label>Default budget (₹)<input name="budget" type="number" min="0" max="21474836.47" step="0.01"
               required defaultValue={profile ? profile.budgetPaise / 100 : 500} /></label>
+            <label>Maximum delivery time (minutes)
+              <input name="maxDeliveryMinutes" type="number" min="1" max={maxDeliveryWindow} step="1"
+                required defaultValue={profile?.maxDeliveryMinutes ?? defaultDeliveryMinutes} />
+            </label>
+            <small>Search can use a shorter delivery time. To allow more time, change it here.</small>
             <fieldset><legend>Allergens to avoid</legend>
               <div className="account-tags">
                 {Object.entries(allergenLabels).map(([tag, label]) =>
@@ -157,7 +197,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
               setMode(mode === "login" ? "signup" : "login");
               setMessage("");
             }}>{mode === "login" ? "New to Twiggy? Create account" : "Already registered? Sign in"}</button>}
-        </form>
+        </form>}
         {tokensOpen && user && <PersonalTokens viewKey={user.viewKey} expire={expire}
           back={() => setTokensOpen(false)} />}
       </dialog>

@@ -3,7 +3,7 @@ import { findDishes, validateSearch, type SearchCatalogue } from "../../../comme
 
 import { destinations, isCity, stricterDiet, toPaise } from "../../../commerce/preferences.ts";
 import { authenticate } from "../../../auth/handlers.ts";
-import type { AccountStore } from "../../../auth/store.ts";
+import type { AccountStore, Identity } from "../../../auth/store.ts";
 
 const fields = ["city", "cuisine", "minRating", "dishName", "diet", "allergens", "budgetRupees", "budgetMode", "maxMinutes", "minSpice", "quantity"];
 
@@ -21,7 +21,19 @@ export async function handleSearch(request: Request, getCatalogue: (city: string
     return error(400, "INVALID_INPUT", "Send a JSON object with supported search fields.");
   }
 
-  const { city, cuisine, minRating, diet, allergens, dishName, quantity, minSpice, maxMinutes, budgetMode = "under" } = body;
+  let owner: Identity | null | undefined;
+  try {
+    owner = store && await authenticate(request, store);
+  } catch {
+    return error(503, "ACCOUNT_UNAVAILABLE", "Could not load your saved preferences.");
+  }
+  if (owner === null) return error(401, "INVALID_SESSION", "Please sign in again.");
+  const saved = owner?.profile;
+  const {
+    city = saved?.city, diet = saved?.diet, allergens = saved?.allergens,
+    cuisine, minRating, dishName, quantity, minSpice = saved ? 0 : undefined, maxMinutes,
+    budgetMode = saved && body.budgetRupees === undefined ? "upTo" : "under"
+  } = body;
   if (!isCity(city)) {
     return error(400, "INVALID_INPUT", "Select a supported city.");
   }
@@ -35,20 +47,27 @@ export async function handleSearch(request: Request, getCatalogue: (city: string
   if (tags === "MISSING_ALLERGEN_DATA") {
     return error(400, "MISSING_ALLERGEN_DATA", "Provide a list of allergens, even if it is empty.");
   }
-  const budgetPaise = toPaise(body.budgetRupees);
+  const budgetPaise = saved && body.budgetRupees === undefined ? saved.budgetPaise : toPaise(body.budgetRupees);
   if (budgetPaise === null || (budgetMode !== "under" && budgetMode !== "upTo") ||
       (budgetMode === "under" && budgetPaise === 0)) {
     return error(400, "INVALID_INPUT", "Use a valid budget in rupees with up to two decimal places.");
   }
   if ((cuisine !== undefined && typeof cuisine !== "string") ||
       (minRating !== undefined && typeof minRating !== "number") ||
-      typeof minSpice !== "number" || typeof maxMinutes !== "number" ||
+      typeof minSpice !== "number" ||
+      (typeof maxMinutes !== "number" && !(saved && maxMinutes === undefined)) ||
       (quantity !== undefined && typeof quantity !== "number") ||
       (dishName !== undefined && typeof dishName !== "string")) {
     return error(400, "INVALID_INPUT", "Check dishName, quantity, minSpice and maxMinutes.");
   }
 
-  const profile: Profile = { diet, allergens: [...tags], budgetPaise };
+  if (saved && city !== saved.city) return error(400, "CITY_MISMATCH", "Change your delivery city in Profile.");
+  const profile: Profile = {
+    diet: saved ? stricterDiet(diet, saved.diet) : diet,
+    allergens: [...new Set([...tags, ...(saved?.allergens ?? [])])],
+    budgetPaise: saved?.budgetPaise ?? budgetPaise,
+    maxDeliveryMinutes: saved?.maxDeliveryMinutes
+  };
   const query = {
     city, destination: destinations[city], cuisine, minRating, dishName, quantity, minSpice, maxMinutes,
     maxPaise: budgetMode === "under" ? budgetPaise - 1 : budgetPaise
@@ -65,15 +84,6 @@ export async function handleSearch(request: Request, getCatalogue: (city: string
 
   let catalogue: SearchCatalogue;
   try {
-    const owner = store && await authenticate(request, store);
-    if (owner === null) return error(401, "INVALID_SESSION", "Please sign in again.");
-    if (owner) {
-      const saved = owner.profile;
-      if (city !== saved.city) return error(400, "CITY_MISMATCH", "Change your delivery city in Profile.");
-      profile.diet = stricterDiet(profile.diet, saved.diet);
-      profile.allergens = [...new Set([...profile.allergens, ...saved.allergens])];
-      profile.budgetPaise = saved.budgetPaise;
-    }
     catalogue = await getCatalogue(city);
   } catch {
     return error(503, "CATALOGUE_UNAVAILABLE", "The catalogue is temporarily unavailable. Please try again.");

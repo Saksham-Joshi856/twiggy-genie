@@ -1,6 +1,6 @@
 import "server-only";
 import { getPrisma } from "./prisma.ts";
-import { destinations, isCity, type Preferences } from "../commerce/preferences.ts";
+import { destinations, isCity, validDeliveryMinutes, type Preferences } from "../commerce/preferences.ts";
 import type { AccountStore } from "../auth/store.ts";
 
 const tokenFields = { id: true, label: true, createdAt: true, expiresAt: true } as const;
@@ -10,18 +10,21 @@ function activePersonal(userId: string) {
 }
 
 const publicFields = {
-  id: true, name: true,
+  id: true, name: true, accountType: true,
   profile: { select: {
-    city: true, deliveryAddress: true, diet: true, allergens: true, budgetPaise: true
+    city: true, deliveryAddress: true, diet: true, allergens: true, budgetPaise: true, maxDeliveryMinutes: true
   } }
 } as const;
 
 function identity(row: {
-  id: string; name: string;
+  id: string; name: string; accountType: "REGISTERED" | "EVALUATION";
   profile: (Omit<Preferences, "city" | "deliveryAddress"> & { city: string; deliveryAddress: string | null }) | null;
 }) {
   const p = row.profile;
   if (!p || !isCity(p.city) || !p.deliveryAddress) throw new Error("Missing account preferences");
+  if (row.accountType === "REGISTERED" && !validDeliveryMinutes(p.maxDeliveryMinutes)) {
+    throw new Error("Missing delivery limit");
+  }
   return { id: row.id, name: row.name, profile: { ...p, city: p.city, deliveryAddress: p.deliveryAddress } };
 }
 

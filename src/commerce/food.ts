@@ -4,6 +4,7 @@ export type Profile = {
   diet: Diet;
   allergens: string[];
   budgetPaise: number;
+  maxDeliveryMinutes?: number | null;
 };
 
 // The catalogue importer must map structured fields to these internal labels.

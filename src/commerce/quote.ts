@@ -1,3 +1,4 @@
+import { validDeliveryMinutes } from "./preferences.ts";
 import { foodConflict, type Food, type Profile } from "./food.ts";
 
 export type Dish = Food & {
@@ -30,6 +31,7 @@ export function quoteCart(
   if (restaurant.open !== true) return { error: "CLOSED" };
   if (!Number.isFinite(restaurant.distanceKm) || restaurant.distanceKm < 0 ||
       !nonNegativeInt(profile.budgetPaise) ||
+      (profile.maxDeliveryMinutes != null && !validDeliveryMinutes(profile.maxDeliveryMinutes)) ||
       (limits.maxPaise !== undefined && !nonNegativeInt(limits.maxPaise)) ||
       (limits.maxMinutes !== undefined && !nonNegativeInt(limits.maxMinutes))) {
     return { error: "INVALID_INPUT" };
@@ -58,7 +60,8 @@ export function quoteCart(
   const travelMinutes = Math.ceil(restaurant.distanceKm * 60 / 20);
   const etaMinutes = prepMinutes + travelMinutes;
   if (!Number.isSafeInteger(etaMinutes)) return { error: "INVALID_INPUT" };
-  if (limits.maxMinutes !== undefined && etaMinutes > limits.maxMinutes) {
+  const deadline = Math.min(profile.maxDeliveryMinutes ?? Infinity, limits.maxMinutes ?? Infinity);
+  if (etaMinutes > deadline) {
     return { error: "TOO_SLOW", etaMinutes };
   }
 

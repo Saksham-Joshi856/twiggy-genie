@@ -4,9 +4,10 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 22 Dec.** Phase 2.1B.2 passed the local tests and
-both demo logins worked against development Neon. The next checkpoint
-is Phase 2.2 for profile reads, updates and delivery time limits.
+**Current checkpoint · 22 Dec.** Phase 2.1B.2 was pushed in `e72a713`.
+Phase 2.2 adds profile reads and delivery limits to search and cart quotes.
+Review the migration and verify the profile form on development Neon
+before marking this step complete. Persisted carts follow in Phase 2.3.
 Public deployment and live verification are pending.
 A checked box means the acceptance check passed and the owner reviewed it.
 

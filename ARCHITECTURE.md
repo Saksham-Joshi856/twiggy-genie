@@ -30,8 +30,11 @@ The evaluator gets a separate, one-hour bearer credential for a fresh user
 without an email or password. For search, an Authorization header takes
 precedence over cookies. A malformed, expired or revoked credential fails
 closed. The session resolver checks the account type as well as expiry
-and revocation. Profile writes accept only browser sessions and derive the
-owner from the resolved token. A user ID in the request is rejected.
+and revocation. Opening the profile dialog fetches current settings with
+`GET /api/profile`. This read also accepts personal and evaluation tokens.
+`PUT /api/profile` requires a matching browser origin and session so a
+connected assistant cannot change the user's restrictions. Both operations
+derive ownership from the credential. A user ID in the request is rejected.
 
 The access token migration assigns older registered credentials to WEB
 and older evaluation credentials to EVALUATION. PERSONAL tokens are new.
@@ -54,6 +57,15 @@ restrictive diet and enforces both spending limits. A request can narrow a
 preference. Broadening saved preferences requires a deliberate profile edit.
 The address is stored as text and ETA uses the city's demo coordinates.
 City-only evaluation profiles get an explicit demo delivery point.
+
+The profile migration adds `maxDeliveryMinutes` with a database check for
+1–1,440 minutes. Registered accounts start at 60, the previous signed-in
+search default. A missing registered limit stops account loading. Evaluation
+accounts use null because the token contract carries no time limit.
+`quoteCart` compares the slowest preparation time plus one trip against
+the smaller of the saved and requested limits. Either limit can stand
+alone. An equal ETA qualifies. Search calls this same function for each
+dish. Persisting a cart is a later step.
 
 ## Runtime search
 
@@ -194,7 +206,7 @@ erDiagram
 | Model | Primary key | Purpose and other keys |
 | --- | --- | --- |
 | User | UUID `id` | Name, account type, optional unique email and optional password hash. An evaluation user can start with a generated display name and no registration credentials. |
-| Profile | `userId` | Also a foreign key to User, so each user has at most one profile. Stores city, diet, allergens and budget. Includes the delivery address and demo coordinates. |
+| Profile | `userId` | Also a foreign key to User, so each user has at most one profile. Stores city, diet, allergens, budget and maximum delivery time. Includes the delivery address and demo coordinates. |
 | AccessToken | UUID `id` | Each token belongs to one user. The unique digest supports lookup. Kind, account type, expiry and revocation determine usability. Personal tokens carry a display label. |
 | Restaurant | Official text `id` | City, cuisine, coordinates, rating, hours, open flag and price band. No restaurant descriptions. |
 | Dish | Official text `id` | Belongs to one restaurant. Stores the structured food attributes, price, prep time and rating. Names may repeat. |

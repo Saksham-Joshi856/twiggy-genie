@@ -142,6 +142,80 @@ tests from personal review. Never record credentials or real user data.
 | `docs/EXECUTION.md` | Record the next review checkpoint |
 | `docs/AI_LOG.md` | Document the work and checks |
 
+## 22 December · Phase 2.2 · Profile and delivery limits
+
+- Saksham pushed the password and demo login changes in `e72a713`.
+- Codex added authenticated reads, refreshed profile settings on open,
+  saved a maximum delivery time and used it in search and cart quotes.
+  Four new tests failed on the previous code. A 31-minute quote had passed
+  even with a 30-minute saved limit. The quote now checks both deadlines.
+- A local PostgreSQL test applied all three migrations to a fresh database
+  and found no pending migrations on the next run. An upgrade with existing
+  users preserved budgets, allergen tags and credentials. SQL rejected
+  delivery limits of 0 and 1,441.
+- A Chromium check waited for a dish card at ₹215 and 25 minutes.
+  The Pune fixture had zero eligible dishes at that price. Codex changed
+  the test budget to ₹450 so the check could examine actual matches.
+- 22 Dec 2026 — Codex implemented profile reads and saved delivery limits.
+  All 65 unit/API tests and 27 catalogue checks passed along with Prisma
+  validation and generation, typecheck, lint and build. The development
+  server returned 401 for a profile read without credentials.
+- The production build passed 11 search comparisons against disposable
+  PostgreSQL. A personal token asking for a wider diet, ₹1,400 and 60 minutes
+  returned the same 46 dishes as the saved Pune profile at ₹450 and 25 minutes.
+  Reducing the time to 20 minutes left 18. Chromium verified a profile edit,
+  reset, reload, a retry after a failed read and sign-in recovery across tabs.
+  These local results still need Windows, development Neon and live checks.
+- Proposed commit — “Save delivery limits in profiles and enforce them in search and cart quotes”.
+
+### Files in this step
+
+| File | Purpose |
+| --- | --- |
+| `prisma/schema.prisma` | Map the optional delivery limit in minutes |
+| `prisma/migrations/20261222164000_profile_delivery_limit/migration.sql` | Add the range check and initialize registered accounts |
+| `scripts/demo-accounts.ts` | Give newly seeded accounts the same default |
+| `src/lib/accounts.ts` | Load the limit and detect incomplete registered profiles |
+| `src/auth/handlers.ts` | Return the owner's profile and preserve the limit on older forms |
+| `src/app/api/profile/route.ts` | Connect GET to the account handler |
+| `src/commerce/food.ts` | Carry the time limit in the shared profile type |
+| `src/commerce/preferences.ts` | Parse and validate whole minutes and distinguish evaluation profiles |
+| `src/commerce/quote.ts` | Enforce the tighter time limit after prep and travel |
+| `src/app/api/search/handler.ts` | Apply stored defaults and combine request restrictions |
+| `src/app/account.tsx` | Refresh settings on open and edit the delivery time |
+| `src/app/dish-search.tsx` | Respect saved minutes on load, reset and quick searches |
+| `test/account.test.ts` | Check ownership, validation, defaults, search, token reads and failure handling |
+| `test/quote.test.ts` | Check a slower second item against the saved limit |
+| `README.md` | Explain migration, API fields, local checks and test results |
+| `ARCHITECTURE.md` | Explain account permissions and time enforcement |
+| `docs/EXECUTION.md` | Record the current review checkpoint |
+| `docs/AI_LOG.md` | Record assistance, verification and remaining work |
+
+## 22 December · Phase 2.2 · Search result counts
+
+- Saksham applied the profile migration to development Neon. He verified
+  both connections, the catalogue, 92 tests, typecheck, lint and build on
+  Windows. He observed fewer matches at 25 minutes and found the total hard
+  to see. The original count used an 11px badge.
+- 22 Dec 2026 — Codex replaced the small count badge with a plain-language
+  summary and added a button to reveal 12 more dishes. All 68 unit/API
+  tests, 27 catalogue checks, typecheck, lint and build passed locally.
+  Chromium with disposable PostgreSQL showed 285, 46 and 18 matches at
+  60, 25 and 20 minutes. Expanding and sorting made no extra search request.
+  The checks included phone widths of 320 and 390 px, reset, sign-out,
+  one match and no matches. Windows and live UI verification remain pending.
+- Proposed commit — “Show the total number of matches and load 12 dishes at a time”.
+
+| File | Purpose |
+| --- | --- |
+| `src/app/dish-results.ts` | Sort all matches and calculate the visible rows and totals |
+| `src/app/dish-search.tsx` | Display the count, reveal more cards and reset when results change |
+| `src/app/dish-cards.tsx` | Render the selected rows in order |
+| `src/app/globals.css` | Style the result summary and button on wide and narrow screens |
+| `test/dish-results.test.ts` | Cover sorting, empty and single results, and a partial final batch |
+| `README.md` | Document the browsing behavior and verification |
+| `docs/AI_LOG.md` | Record the participant's observations and local checks |
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

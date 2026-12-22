@@ -1,17 +1,17 @@
 import { demoIdentities } from "../src/auth/demo.ts";
-import type { Preferences } from "../src/commerce/preferences.ts";
+import { defaultDeliveryMinutes, type Preferences } from "../src/commerce/preferences.ts";
 
 // These public test logins are also published in README.md. Never use real passwords here.
 export const demos = [
   {
     ...demoIdentities.aarav, name: "Aarav", password: "Demo-Masala-300",
     profile: { city: "Bengaluru", deliveryAddress: "Demo Gate A, Bengaluru",
-      diet: "veg", allergens: ["peanut"], budgetPaise: 30000 }
+      diet: "veg", allergens: ["peanut"], budgetPaise: 30000, maxDeliveryMinutes: defaultDeliveryMinutes }
   },
   {
     ...demoIdentities.meera, name: "Meera", password: "Demo-Millet-500",
     profile: { city: "Pune", deliveryAddress: "Demo Gate B, Pune",
-      diet: "jain", allergens: ["dairy"], budgetPaise: 50000 }
+      diet: "jain", allergens: ["dairy"], budgetPaise: 50000, maxDeliveryMinutes: defaultDeliveryMinutes }
   }
 ] satisfies { id: string; name: string; email: string; password: string; profile: Preferences }[];
 

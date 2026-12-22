@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DishCards, type Match } from "./dish-cards";
+import { batchSize, dishResults } from "./dish-results";
 import { Icon } from "./symbols";
 
 import { useAccount } from "./account";
-import { allergenLabels as allergens, destinations, type City } from "../commerce/preferences";
+import { allergenLabels as allergens, defaultDeliveryMinutes, destinations, type City } from "../commerce/preferences";
 
 async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: string) {
   const fields = new FormData(form);
@@ -39,10 +40,13 @@ export function DishSearch() {
 function SearchForm() {
   const { city, changeCity, user, open, expire } = useAccount();
   const profile = user?.profile;
+  const deliveryLimit = profile?.maxDeliveryMinutes ?? (city === "Bengaluru" ? 30 : defaultDeliveryMinutes);
   const form = useRef<HTMLFormElement>(null);
   const active = useRef<AbortController | null>(null);
   const [state, setState] = useState<{ results?: Match[]; error?: string }>({});
   const [sort, setSort] = useState("eta");
+  const [limit, setLimit] = useState(batchSize);
+  const results = state.results && dishResults(state.results, sort, limit);
   const loading = !state.results && !state.error;
 
   const runSearch = useCallback(() => {
@@ -64,6 +68,7 @@ function SearchForm() {
   }, [runSearch]);
 
   function submit() {
+    setLimit(batchSize);
     setState({});
     runSearch();
   }
@@ -79,7 +84,9 @@ function SearchForm() {
     if (kind === "peanut-free") {
       current.querySelector<HTMLInputElement>('input[type="checkbox"][name="allergens"][value="peanut"]')!.checked = true;
     }
-    if (kind === "quick") current.querySelector<HTMLInputElement>('input[name="maxMinutes"]')!.value = "30";
+    if (kind === "quick") {
+      current.querySelector<HTMLInputElement>('input[name="maxMinutes"]')!.value = String(Math.min(30, deliveryLimit));
+    }
     if (kind === "spicy") current.querySelector<HTMLInputElement>('input[name="minSpice"][value="4"]')!.checked = true;
     submit();
   }
@@ -109,7 +116,7 @@ function SearchForm() {
         {profile ? <>
           <input name="city" type="hidden" value={city} />
           <button type="button" className="profile-summary" onClick={open}>
-            {city} · Edit profile<br />Saved diet, budget and allergens always apply.
+            {city} · Edit profile<br />Saved diet, allergens, budget and {deliveryLimit} min limit apply.
           </button>
         </> : <label>Delivery city
           <span className="control"><select name="city" value={city} onChange={event => changeCity(event.target.value as City)}>
@@ -152,7 +159,8 @@ function SearchForm() {
           </label>
           <label>Max delivery
             <span className="control">
-              <input name="maxMinutes" type="number" min="0" required defaultValue={profile || city !== "Bengaluru" ? 60 : 30} />
+              <input name="maxMinutes" type="number" min="0" required
+                max={profile?.maxDeliveryMinutes ?? undefined} defaultValue={deliveryLimit} />
               <span>min</span>
             </span>
           </label>
@@ -195,10 +203,16 @@ function SearchForm() {
 
       <section aria-busy={loading} aria-label="Search results">
         <div className="results-header flex items-center justify-between gap-3">
-          <h2 aria-live="polite">Matching dishes {state.results && <span>{state.results.length}</span>}</h2>
+          <div>
+            <h2>Matching dishes</h2>
+            <p className="match-count" role="status">{results?.summary}</p>
+          </div>
           <label className="sort">
             <Icon name="sort" size={17} />
-            <select aria-label="Sort dishes" value={sort} onChange={event => setSort(event.target.value)}>
+            <select aria-label="Sort dishes" value={sort} onChange={event => {
+              setSort(event.target.value);
+              setLimit(batchSize);
+            }}>
               <option value="eta">Fastest first</option>
               <option value="price">Lowest price</option>
             </select>
@@ -210,9 +224,14 @@ function SearchForm() {
         {state.results?.length === 0 && (
           <p className="notice panel" role="status">No matching dishes. Try a higher budget or a longer delivery time.</p>
         )}
-        {state.results && state.results.length > 0 && (
+        {results && results.rows.length > 0 && (
           <>
-            <DishCards matches={state.results} sort={sort} />
+            <DishCards matches={results.rows} />
+            {results.remaining > 0 && (
+              <button type="button" className="show-more" onClick={() => setLimit(n => n + batchSize)}>
+                Show more dishes <span>({results.remaining} left)</span>
+              </button>
+            )}
             <p className="note">Photos are illustrative. Allergen filters use the catalogue’s declared tags.</p>
           </>
         )}

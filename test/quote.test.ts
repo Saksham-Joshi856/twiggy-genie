@@ -88,3 +88,13 @@ test("under ₹300 excludes exactly ₹300 while up to ₹300 includes it", () =
     totalPaise: 30_000, etaMinutes: 30, confirmationsNeeded: 1
   });
 });
+
+test("the saved delivery window covers the slowest item plus travel even without a request limit", () => {
+  const saved = { ...user, maxDeliveryMinutes: 30 };
+  const slower = { dish: { ...dish, prepMinutes: 21 }, quantity: 1 };
+  assert.equal(quoteCart(saved, shop, [line]).etaMinutes, 30);
+  assert.equal(quoteCart(saved, shop, [line], { maxMinutes: 29 }).error, "TOO_SLOW");
+  for (const limits of [{}, { maxMinutes: 90 }]) {
+    assert.deepEqual(quoteCart(saved, shop, [line, slower], limits), { error: "TOO_SLOW", etaMinutes: 31 });
+  }
+});
