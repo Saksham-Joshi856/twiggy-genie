@@ -8,7 +8,7 @@ const poppins = Poppins({ subsets: ["latin"], variable: "--font-poppins", weight
 export const metadata: Metadata = {
   title: "Twiggy Genie | Thoughtful food discovery",
   icons: { icon: "/mark.svg" },
-  description: "Explore Bengaluru menu dishes with dietary, allergen, budget, spice and estimated delivery filters.",
+  description: "Explore dishes in six cities with dietary, allergen, budget, spice and estimated delivery filters.",
 };
 
 export const viewport: Viewport = { themeColor: "#FFF8EF" };

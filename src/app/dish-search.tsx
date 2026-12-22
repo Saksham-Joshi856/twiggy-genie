@@ -4,10 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { DishCards, type Match } from "./dish-cards";
 import { Icon } from "./symbols";
 
-const allergens = {
-  peanut: "Peanut", tree_nut: "Tree nut", dairy: "Dairy", egg: "Egg",
-  soy: "Soy", gluten: "Gluten", shellfish: "Shellfish"
-};
+import { useAccount } from "./account";
+import { allergenLabels as allergens, destinations, type City } from "../commerce/preferences";
 
 async function search(form: HTMLFormElement, signal: AbortSignal) {
   const fields = new FormData(form);
@@ -15,7 +13,8 @@ async function search(form: HTMLFormElement, signal: AbortSignal) {
     method: "POST", signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      city: "Bengaluru", diet: fields.get("diet"), dishName: fields.get("dishName"),
+      city: fields.get("city"), cuisine: fields.get("cuisine"), minRating: Number(fields.get("minRating")),
+      diet: fields.get("diet"), dishName: fields.get("dishName"),
       allergens: fields.getAll("allergens"), budgetRupees: fields.get("budgetRupees"),
       budgetMode: fields.get("budgetMode"), maxMinutes: Number(fields.get("maxMinutes")),
       minSpice: Number(fields.get("minSpice"))
@@ -27,6 +26,14 @@ async function search(form: HTMLFormElement, signal: AbortSignal) {
 }
 
 export function DishSearch() {
+  const { city, user, ready } = useAccount();
+  if (!ready) return <p role="status">Loading preferences…</p>;
+  return <SearchForm key={JSON.stringify([city, user])} />;
+}
+
+function SearchForm() {
+  const { city, changeCity, user, open } = useAccount();
+  const profile = user?.profile;
   const form = useRef<HTMLFormElement>(null);
   const active = useRef<AbortController | null>(null);
   const [state, setState] = useState<{ results?: Match[]; error?: string }>({});
@@ -76,6 +83,7 @@ export function DishSearch() {
         <div className="flex items-center justify-between">
           <div className="filter-title"><span className="filter-icon"><Icon name="sliders" size={19} /></span><h2>Fine-tune your search</h2></div>
           <button type="button" className="reset" onClick={() => {
+            if (!profile) changeCity("Bengaluru");
             form.current?.reset();
             setSort("eta");
             submit();
@@ -85,19 +93,40 @@ export function DishSearch() {
           <p>QUICK START</p>
           <div className="quick-filter-list">
             <button type="button" onClick={() => applyQuickFilter("vegetarian")}>Vegetarian under ₹300</button>
-            <button type="button" onClick={() => applyQuickFilter("peanut-free")}>Peanut-free</button>
+            <button type="button" onClick={() => applyQuickFilter("peanut-free")}>Exclude peanut tags</button>
             <button type="button" onClick={() => applyQuickFilter("quick")}>Within 30 min</button>
             <button type="button" onClick={() => applyQuickFilter("spicy")}>Extra spicy</button>
           </div>
         </div>
 
+        {profile ? <>
+          <input name="city" type="hidden" value={city} />
+          <button type="button" className="profile-summary" onClick={open}>
+            {city} · Edit profile<br />Saved diet, budget and allergens always apply.
+          </button>
+        </> : <label>Delivery city
+          <span className="control"><select name="city" value={city} onChange={event => changeCity(event.target.value as City)}>
+            {Object.keys(destinations).map(c => <option key={c}>{c}</option>)}
+          </select><Icon name="down" /></span>
+        </label>}
         <label className="control search-box">
           <Icon name="search" size={20} />
           <input name="dishName" type="search" placeholder="Search for a dish" aria-label="Dish name" />
         </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label>Cuisine<span className="control"><select name="cuisine">
+            <option value="">Any</option>
+            {["Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"]
+              .map(c => <option key={c}>{c}</option>)}
+          </select><Icon name="down" /></span></label>
+          <label>Min. rating<span className="control"><select name="minRating">
+            <option value="0">Any</option>
+            {[3, 3.5, 4, 4.5].map(r => <option key={r} value={r}>{r}+</option>)}
+          </select><Icon name="down" /></span></label>
+        </div>
         <label>Dietary preference
           <span className="control">
-            <select name="diet" defaultValue="veg">
+            <select name="diet" defaultValue={profile?.diet ?? "veg"}>
               <option value="veg">Vegetarian</option>
               <option value="jain">Jain</option>
               <option value="eggetarian">Eggetarian</option>
@@ -111,19 +140,19 @@ export function DishSearch() {
           <label>Budget
             <span className="control">
               <span>₹</span>
-              <input name="budgetRupees" type="number" min="0" step="0.01" required defaultValue="300" />
+              <input name="budgetRupees" type="number" min="0" step="0.01" required defaultValue={profile ? profile.budgetPaise / 100 : 300} />
             </span>
           </label>
           <label>Max delivery
             <span className="control">
-              <input name="maxMinutes" type="number" min="0" required defaultValue="30" />
+              <input name="maxMinutes" type="number" min="0" required defaultValue={profile || city !== "Bengaluru" ? 60 : 30} />
               <span>min</span>
             </span>
           </label>
         </div>
         <div className="budget-mode flex gap-4">
-          <label><input type="radio" name="budgetMode" value="under" defaultChecked /> Under</label>
-          <label><input type="radio" name="budgetMode" value="upTo" /> Up to</label>
+          <label><input type="radio" name="budgetMode" value="under" defaultChecked={!profile} /> Under</label>
+          <label><input type="radio" name="budgetMode" value="upTo" defaultChecked={!!profile} /> Up to</label>
         </div>
 
         <fieldset>
@@ -131,7 +160,7 @@ export function DishSearch() {
           <div className="spice grid grid-cols-6 gap-1.5">
             {[0, 1, 2, 3, 4, 5].map(level => (
               <label key={level}>
-                <input type="radio" className="sr-only" name="minSpice" value={level} defaultChecked={level === 4} />
+                <input type="radio" className="sr-only" name="minSpice" value={level} defaultChecked={level === (profile || city !== "Bengaluru" ? 0 : 4)} />
                 <span>{level}</span>
               </label>
             ))}
@@ -144,7 +173,7 @@ export function DishSearch() {
           <div className="allergens flex flex-wrap gap-2">
             {Object.entries(allergens).map(([tag, name]) => (
               <label key={tag}>
-                <input className="sr-only" type="checkbox" value={tag} name="allergens" defaultChecked={tag === "peanut"} />
+                <input className="sr-only" type="checkbox" value={tag} name="allergens" disabled={profile?.allergens.some(t => t === tag)} defaultChecked={profile ? profile.allergens.some(t => t === tag) : tag === "peanut"} />
                 <span><Icon name="check" size={15} />{name}</span>
               </label>
             ))}

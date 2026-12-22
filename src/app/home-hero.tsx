@@ -13,7 +13,7 @@ export function HomeHero() {
     <>
       <section className="hero wrap" id="top" aria-labelledby="hero-title">
         <div className="hero-copy">
-          <p className="eyebrow"><span /> BENGALURU MENU, THOUGHTFULLY FILTERED</p>
+          <p className="eyebrow"><span /> SIX CITIES, THOUGHTFULLY FILTERED</p>
           <h1 id="hero-title" className="font-serif text-pretty">Good food, matched to <span>what matters.</span></h1>
           <p className="hero-description">
             Find a dish that fits your taste, dietary preference, allergen exclusions, budget and estimated delivery time.

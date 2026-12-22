@@ -1,7 +1,7 @@
 # Twiggy Genie
 
 Search the official Twiggy Genie v1 menu from a local Next.js application.
-The Bengaluru demo filters dishes by diet, declared allergens, budget, spice
+Six-city search filters dishes by diet, declared allergens, budget, spice
 and estimated delivery time. Ordering and chat are planned.
 
 ## Run the application
@@ -33,7 +33,7 @@ data/raw/twiggy_genie_v1/
 The offline catalogue tests also read `intents.json`. The importer and
 verification commands only need the two menu files.
 
-The first search uses the Bengaluru demo point (12.9716, 77.5946). With the
+The initial guest search uses the Bengaluru demo point (12.9716, 77.5946). With the
 default filters, change the maximum delivery time from 30 to 25 minutes
 and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 **Reset** restores the demo. Dish photos are generated illustrations.
@@ -147,6 +147,55 @@ on its own. Regenerate the lockfile with npm, run `npm ci` and check
 `npm ls effect`, `npm audit` and `npm audit --omit=dev`. Confirm Prisma
 validation, generation, connectivity and the application tests still pass.
 
+## Accounts and evaluation
+
+Open **Sign in → Create account**. For local testing use a made-up address
+and a unique test password of 12–128 characters. Choose a city, dietary
+preference, budget and allergens. **Profile** lets you edit preferences or
+sign out. Registration signs you in. Guests can still search.
+
+The database uses the existing User, AccessToken and Profile tables.
+No new migration, seed, environment variables or packages are required
+when upgrading the seeded Day 1 project. Run the local site on localhost
+and use HTTPS when hosting it. Browser account mutations require a matching
+Origin. Serve the UI and API on the same origin.
+
+| Method and path | Purpose |
+| --- | --- |
+| POST /api/auth/signup | Register with name, email, password, city, deliveryAddress, diet, allergens and budget in rupees |
+| POST /api/auth/login | Sign in with email and password |
+| GET /api/auth/session | Read the current name and profile or a null user |
+| PUT /api/profile | Replace the signed-in user's city, deliveryAddress, diet, allergens and budget |
+| POST /api/auth/logout | Revoke the current session |
+| POST /api/eval/token | Create a new evaluation user and return a one-hour bearer token |
+
+For an isolated evaluator identity, run this PowerShell example against
+a running development server. It creates one database user and saves the
+token only in the current shell variable. Keep it out of logs and screenshots.
+
+```powershell
+$base = 'http://localhost:3000'
+$profile = '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
+$result = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $profile
+$headers = @{ Authorization = "Bearer $($result.token)" }
+$search = '{"city":"Pune","diet":"nonveg","allergens":[],"budgetRupees":700,"minSpice":0,"maxMinutes":90}'
+$matches = Invoke-RestMethod -Method Post -Uri "$base/api/search" -Headers $headers -ContentType 'application/json' -Body $search
+$matches.results | Select-Object -First 3 dish, kind, totalPaise
+```
+
+The response to token creation is exactly `{"token":"..."}`. Search
+checks the saved profile even when the request asks for broader results.
+In this example the returned dishes must be vegetarian, exclude declared
+peanuts and cost at most 50,000 paise. A wrong or expired bearer returns
+HTTP 401. The remote MCP transport is still pending.
+
+`npm test` includes authentication, validation and isolation checks with
+an in-memory store. `npm run test:data` checks all six cities against the
+official files. Before a public launch, test origin handling on the deployed
+host and add distributed request limits and expired evaluation-user cleanup.
+Current throttling is per server process. Expiry prevents use of old tokens
+but does not delete rows.
+
 ## Search API
 
 Send JSON to `POST /api/search`. This example uses the default filters.
@@ -163,6 +212,10 @@ Send JSON to `POST /api/search`. This example uses the default filters.
 }
 ```
 
+Choose Bengaluru, Chennai, Delhi, Hyderabad, Mumbai or Pune. ETA uses a
+fixed point in each city, without street-level geocoding. Optional
+`cuisine` filters restaurant cuisine and `minRating` sets the minimum
+restaurant rating (0 to 5). Signed-in searches use the saved city.
 `dishName` and `quantity` are optional. Quantity defaults to 1. Choose
 `veg`, `jain`, `eggetarian` or `nonveg` for diet. Send an empty allergen array
 when there are no restrictions. Budgets accept a decimal string or number
@@ -172,8 +225,8 @@ amount. Use `upTo` to include it.
 Successful requests return HTTP 200 with a `results` array. Each match includes
 official dish and restaurant IDs, names, food kind, total in paise, ETA in
 minutes and spice level. No matches gives `{"results":[]}`. Errors include
-`error.code` and `error.message`. Invalid input returns HTTP 400 before
-database access. Missing configuration, database failures and invalid menu
+`error.code` and `error.message`. Malformed filters return HTTP 400 before database access. A saved city
+mismatch returns HTTP 400 after authentication. Missing configuration, database failures and invalid menu
 records return HTTP 503. Unexpected search errors return HTTP 500.
 
 ### PostgreSQL search verification (Phase 1B.4)
@@ -189,7 +242,7 @@ remain offline.
 The [repository](src/lib/search-catalogue.ts) reads open restaurants in
 the requested city and their menus. The existing commerce functions compute
 eligibility, price and ETA. Results sort by ETA, total paise and official
-dish ID. Search supports the fixed Bengaluru demo point and has no JSON fallback.
+dish ID. Search uses demo coordinates per city and has no JSON fallback.
 
 ## Try the local example
 
@@ -248,15 +301,15 @@ does not run an AI agent, change a cart or place an order.
 ## Implementation status
 
 - Working locally — Next.js search page and `POST /api/search` for the
-  Bengaluru demo, diet and allergen checks, validated single-restaurant
+  six cities, diet and allergen checks, validated single-restaurant
   cart quotes, budget and ETA checks, the number of confirmations required,
-  and PostgreSQL-backed search over open Bengaluru menus.
+  and PostgreSQL-backed search over open menus.
 - Database foundation — Prisma 7 client generation and read-only connectivity
   checks for pooled and direct Neon endpoints.
 - Development Neon — ten commerce tables, a repeatable v1 catalogue import
   and read-only verification against the original files.
-- Pending — remaining commerce endpoints,
-  test tokens, MCP tools, chat, confirmation enforcement,
+- Implemented — registration, sign-in, profile edits, sign-out and evaluation tokens.
+- Pending — remaining commerce endpoints, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
 The unit tests exercise individual rules. No end-to-end scores or live test
@@ -293,3 +346,6 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   11 searches against the JSON reference. Codex verified the homepage in
   Chrome using an isolated build without raw files, including the missing
   database configuration error state.
+- 22 Dec 2026 — Integrated the v0 food discovery redesign as the starting
+  point for Day 2. Codex wrote the account, profile, evaluation token and
+  six-city search changes and added authentication and catalogue tests.

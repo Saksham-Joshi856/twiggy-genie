@@ -1,7 +1,11 @@
+"use client";
+
+import { useAccount } from "./account";
 import Link from "next/link";
 import { Icon } from "./symbols";
 
 export function SiteHeader() {
+  const { user, city, ready, open } = useAccount();
   return (
     <header className="site-header">
       <div className="site-header-inner wrap">
@@ -14,11 +18,16 @@ export function SiteHeader() {
           <Link href="#dish-discovery" className="nav-link">Discover dishes</Link>
           <Link href="#how-it-works" className="nav-link">Why Twiggy</Link>
         </nav>
-        <a className="location-pill" href="#dish-discovery" aria-label="Search the Bengaluru demo catalogue">
-          <Icon name="pin" size={17} />
-          <span><strong>Bengaluru</strong><small>Demo location</small></span>
-          <Icon name="down" size={15} />
-        </a>
+        <div className="account-tools">
+          <a className="location-pill" href="#dish-discovery">
+            <Icon name="pin" size={17} />
+            <span><strong>{city}</strong><small>Browse dishes</small></span>
+            <Icon name="down" size={15} />
+          </a>
+          <button type="button" className="account-toggle" onClick={open} disabled={!ready}>
+            {ready ? user ? "Profile" : "Sign in" : "…"}
+          </button>
+        </div>
       </div>
     </header>
   );

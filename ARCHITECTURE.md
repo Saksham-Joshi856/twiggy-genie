@@ -1,6 +1,27 @@
 # How a cart becomes an order
 
-## Runtime search through Phase 1B.4
+## Identity and saved preferences
+
+Browser sign-up creates a user, profile and session in a single nested Prisma
+write. Login verifies a salted scrypt digest (N=65536, r=8, p=2). Session
+tokens contain 32 random bytes. Only the SHA-256 digest is stored. Browser
+sessions use a seven-day HttpOnly, SameSite=Lax cookie with Secure on HTTPS
+or in production. Logout revokes the current digest.
+
+The evaluator gets a separate, one-hour bearer credential for a fresh user
+without an email or password. For search, an Authorization header takes
+precedence over cookies. A malformed, expired or revoked credential fails
+closed. The session resolver checks the account type as well as expiry
+and revocation. Profile writes accept only browser sessions and derive the
+owner from the resolved token. A user ID in the request is rejected.
+
+Search combines the saved and requested allergen sets, takes the more
+restrictive diet and enforces both spending limits. A request can narrow a
+preference. Broadening saved preferences requires a deliberate profile edit.
+The address is stored as text and ETA uses the city's demo coordinates.
+City-only evaluation profiles get an explicit demo delivery point.
+
+## Runtime search
 
 The current application stops at catalogue search. It uses one Next.js App
 Router project in the existing repository.
@@ -20,12 +41,10 @@ GET / → src/app/page.tsx → DishSearch → POST /api/search
 - The layout and page are Server Components. The page renders the header
   and a Client Component for the form, request state and result sorting.
   The browser loads the initial demo through the same endpoint as later searches.
-- The Node.js route handler accepts only supported fields and fixes the demo
-  location to Bengaluru (12.9716, 77.5946). Request prices, raw restaurant
-  records and alternate coordinates are rejected. The handler converts the
-  rupee digits to integer paise. The entered budget acts as the temporary
-  profile cap. Strict `under` reduces the request cap by one paisa. There is
-  no authenticated or saved profile yet.
+- The handler resolves a supported city to server-owned coordinates.
+  Guests start in Bengaluru. Request prices, raw restaurant records and
+  alternate coordinates are rejected. Currency uses integer paise.
+  Strict `under` reduces the request cap by one paisa.
 - The handler validates the request and numeric ranges before invoking its
   catalogue provider. The route supplies a lazy server-only Prisma singleton
   using pooled `DATABASE_URL`. The build needs no live queries or raw files.
@@ -96,8 +115,7 @@ does not belong in a policy decision or an instruction to the agent.
 ## Database design prepared in Phase 1B.2
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)
-are deployed on development Neon as of Phase 1B.3. Checkout and authentication
-are future service responsibilities. Search reads the two catalogue tables.
+are deployed on development Neon as of Phase 1B.3. Checkout remains a future service responsibility. Search reads the two catalogue tables.
 
 ### Catalogue ingestion (Phase 1B.3)
 
@@ -142,7 +160,7 @@ erDiagram
 | Model | Primary key | Purpose and other keys |
 | --- | --- | --- |
 | User | UUID `id` | Name, account type, optional unique email and optional password hash. An evaluation user can start with a generated display name and no registration credentials. |
-| Profile | `userId` | Also a foreign key to User, so each user has at most one profile. Stores city, diet, allergens and budget. Address and the coordinate pair can be added later. |
+| Profile | `userId` | Also a foreign key to User, so each user has at most one profile. Stores city, diet, allergens and budget. Includes the delivery address and demo coordinates. |
 | AccessToken | UUID `id` | Each token belongs to one user. Its unique hash supports lookup. Expiry and revocation determine usability. |
 | Restaurant | Official text `id` | City, cuisine, coordinates, rating, hours, open flag and price band. No restaurant descriptions. |
 | Dish | Official text `id` | Belongs to one restaurant. Stores the structured food attributes, price, prep time and rating. Names may repeat. |

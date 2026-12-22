@@ -271,3 +271,30 @@ input { accent-color: #e87916; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.account-tools, .account-heading, .account-tags { display: flex; align-items: center; gap: 12px; }
+.account-toggle, .account-dialog .submit {
+  cursor: pointer; background: #ac4806; border-radius: 12px; padding: 11px 18px;
+  font-size: 14px; font-weight: 650; color: white; white-space: nowrap;
+}
+.account-toggle:hover, .account-dialog .submit:hover { background: #8c3905; }
+.account-dialog {
+  margin: auto; padding: 24px; max-height: 90dvh; width: min(430px, 92vw);
+  border: 1px solid #eadfd2; border-radius: 22px; background: #fffaf4; color: #26221f;
+}
+.account-dialog::backdrop { background: rgb(38 34 31 / 42%); }
+.account-heading { justify-content: space-between; margin-bottom: 17px; font-size: 22px; font-weight: 700; }
+.account-heading button { font-size: 26px; cursor: pointer; padding-inline: 8px; }
+.account-dialog form, .account-dialog form > label { display: grid; gap: 12px; font-size: 14px; }
+.account-dialog form > label { gap: 5px; font-weight: 550; }
+.account-dialog input:not([type=checkbox]), .account-dialog select {
+  border-radius: 10px; border: 1px solid #dfd2c2; background: white; width: 100%;
+  padding: 9px 12px; font-size: 16px; font-weight: 400;
+}
+.account-tags { flex-wrap: wrap; margin-top: 8px; }
+.account-dialog small { color: #65594f; }
+.account-dialog [role=alert] { color: #a02417; }
+.account-dialog form button[type=button], .profile-summary { color: #933e08; cursor: pointer; }
+.profile-summary { text-align: left; font-size: 13px; }
+@media (max-width: 920px) { .site-header .main-nav { display: none; } }
+@media (max-width: 465px) { .account-tools .location-pill { display: none; } }

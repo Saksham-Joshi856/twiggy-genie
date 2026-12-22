@@ -67,10 +67,27 @@ test("the request budget distinguishes exactly ₹272 from one paisa more", asyn
 });
 
 test("reject unsupported locations, client prices, missing restrictions and malformed JSON", async () => {
-  for (const input of [{ city: "Delhi" }, { pricePaise: 1 }, { destination: {} },
+  for (const input of [{ city: "Unknown" }, { pricePaise: 1 }, { destination: {} },
     { allergens: null }, { diet: "unknown" }, { budgetRupees: null }]) {
     assert.equal((await search(input)).status, 400);
   }
   const malformed = await POST(new Request("http://localhost/api/search", { method: "POST", body: "{" }));
   assert.equal(malformed.status, 400);
+});
+
+test("all six cities have local results and cuisine and restaurant rating apply together", async () => {
+  for (const city of ["Bengaluru", "Delhi", "Pune", "Mumbai", "Hyderabad", "Chennai"]) {
+    const { status, body } = await search({ city, minSpice: 0, maxMinutes: 120, budgetRupees: 1500 });
+    assert.equal(status, 200);
+    assert.ok(body.results.length > 0);
+    for (const match of body.results) assert.equal(catalogue.restaurants.get(match.restaurantId)!.city, city);
+  }
+  const filtered = await search({ cuisine: "South Indian", minRating: 4.6 });
+  assert.ok(filtered.body.results.some((r: {dishId:string}) => r.dishId === "D2114"));
+  for (const match of filtered.body.results) {
+    const shop = catalogue.restaurants.get(match.restaurantId)!;
+    assert.equal(shop.cuisine, "South Indian");
+    assert.ok(shop.rating >= 4.6);
+  }
+  assert.equal((await search({ minRating: 5.1 })).status, 400);
 });

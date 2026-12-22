@@ -38,7 +38,7 @@ test("invalid fields and numeric ranges never call the catalogue provider", asyn
     { quantity: 0 }, { quantity: 0.5 }, { quantity: Number.MAX_SAFE_INTEGER + 1 },
     { minSpice: -1 }, { minSpice: 5.1 }, { maxMinutes: -1 }, { maxMinutes: 1.2 },
     { budgetRupees: "1.000" }, { budgetMode: "over" }, { dishName: 2 }, { diet: null },
-    { city: "Delhi" }, { allergens: ["nuts"] }, { lat: 12 }
+    { city: "Unknown" }, { allergens: ["nuts"] }, { lat: 12 }
   ]) {
     const response = await handleSearch(request(invalid), async () => {
       reads++;
