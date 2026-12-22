@@ -1,13 +1,14 @@
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleAccount, authenticate } from "../src/auth/handlers.ts";
+import { handleAccount, authenticate, requireUser } from "../src/auth/handlers.ts";
 import { digest } from "../src/auth/credentials.ts";
-import type { AccountStore, Identity, Session } from "../src/auth/store.ts";
+import type { AccountStore, Identity, Session, TokenInfo } from "../src/auth/store.ts";
 import { handleSearch } from "../src/app/api/search/handler.ts";
 
 function memory() {
   const users = new Map<string, Identity & { email?: string; passwordHash?: string }>();
-  const sessions = new Map<string, Session & { id: string; evaluation: boolean }>();
+  const sessions = new Map<string, Session & { id: string; info?: TokenInfo }>();
   const store: AccountStore = {
     async register(user, session) {
       if (users.has(user.email)) return false;
@@ -18,22 +19,39 @@ function memory() {
     async evaluate(profile, session) {
       const id = String(users.size);
       users.set(id, { id, profile, name: "Evaluation" });
-      sessions.set(session.tokenHash, { ...session, id, evaluation: true });
+      await this.addSession(id, session);
     },
     async addSession(id, session) {
-      sessions.set(session.tokenHash, { ...session, id, evaluation: false });
+      sessions.set(session.tokenHash, { ...session, id });
     },
     async login(email) {
       const user = users.get(email);
       return user && user.passwordHash ? { ...user, passwordHash: user.passwordHash } : null;
     },
-    async resolve(hash, evaluation) {
+    async createPersonal(id, session, label) {
+      const info = { id: randomUUID(), label, createdAt: new Date(), expiresAt: session.expiresAt };
+      sessions.set(session.tokenHash, { ...session, id, info });
+      return info;
+    },
+    async listPersonal(id) {
+      return [...sessions.values()].flatMap(s =>
+        s.id === id && s.info && s.expiresAt.getTime() > Date.now() ? [s.info] : []);
+    },
+    async revokePersonal(id, tokenId) {
+      for (const [hash, s] of sessions) {
+        if (s.id === id && s.info?.id === tokenId && s.expiresAt.getTime() > Date.now()) {
+          return sessions.delete(hash);
+        }
+      }
+      return false;
+    },
+    async resolve(hash, kind) {
       const s = sessions.get(hash);
-      if (!s || s.evaluation !== evaluation || s.expiresAt.getTime() <= Date.now()) return null;
+      if (!s || s.kind !== kind || s.expiresAt.getTime() <= Date.now()) return null;
       return users.get(s.id) ?? null;
     },
     async update(id, profile) { users.get(id)!.profile = profile; },
-    async revoke(hash) { sessions.delete(hash); }
+    async revokeWeb(hash) { if (sessions.get(hash)?.kind === "WEB") sessions.delete(hash); }
   };
   return { store, sessions, users };
 }
@@ -144,4 +162,106 @@ test("same-origin checks use the public host and port even when Next binds a loo
   assert.equal((await send("http://localhost:8000")).status, 403);
   assert.equal((await send("http://localhost.example.test:3000")).status, 403);
   assert.equal((await send("null")).status, 403);
+});
+
+test("a profile search cannot silently become a guest search after sign-out", async () => {
+  const { store } = memory();
+  const body = { city: "Pune", allergens: [], diet: "veg", budgetRupees: 500, maxMinutes: 60, minSpice: 0 };
+  let loads = 0;
+  const catalogue = async () => {
+    loads++;
+    return { restaurants: new Map(), dishes: new Map() };
+  };
+  const stale = await handleSearch(request(body, { "x-twiggy-view": "stale" }), catalogue, store);
+  assert.equal(stale.status, 401);
+  assert.equal(loads, 0);
+  assert.equal((await handleSearch(request(body), catalogue, store)).status, 200);
+  assert.equal(loads, 1);
+});
+
+async function browser(store: AccountStore, email: string) {
+  const res = await handleAccount(request({ ...signup, email }), "signup", store);
+  assert.equal(res.status, 200);
+  const cookie = res.headers.get("set-cookie")!.split(";")[0];
+  const { user } = await res.json();
+  assert.match(user.viewKey, /^[a-f0-9]{32}$/);
+  return { cookie, "x-twiggy-view": user.viewKey as string };
+}
+
+test("personal tokens are shown once, scoped to the owner and independently revocable", async () => {
+  const { store, sessions } = memory();
+  const a = await browser(store, "first@example.test");
+  const b = await browser(store, "second@example.test");
+  const create = await handleAccount(request({ label: " My client " }, a), "createToken", store);
+  assert.equal(create.status, 201);
+  assert.match(create.headers.get("cache-control")!, /no-store/);
+  const { token, info } = await create.json();
+  assert.equal(info.label, "My client");
+  assert.match(token, /^pat_[\w-]{43}$/);
+  assert.equal(sessions.has(token), false);
+  assert.equal(sessions.get(digest(token))?.kind, "PERSONAL");
+  assert.deepEqual(Object.keys(info).sort(), ["createdAt", "expiresAt", "id", "label"]);
+  const list = (h: typeof a) => handleAccount(request({}, h), "listTokens", store);
+  assert.deepEqual(await (await list(a)).json(), { tokens: [info] });
+  assert.deepEqual(await (await list(b)).json(), { tokens: [] });
+  const bearer = { authorization: "Bearer " + token };
+  assert.equal((await authenticate(request({}, { ...bearer, cookie: b.cookie }), store))?.id, "first@example.test");
+  assert.equal((await handleAccount(request({ id: info.id }, b), "revokeToken", store)).status, 404);
+  assert.equal((await handleAccount(request({}, bearer), "session", store)).status, 200);
+  const next = await (await handleAccount(request({ label: "Other client" }, a), "createToken", store)).json();
+  assert.notEqual(next.token, token);
+  assert.equal((await handleAccount(request({ id: info.id }, a), "revokeToken", store)).status, 200);
+  assert.equal(await authenticate(request({}, bearer), store), null);
+  assert.ok(await authenticate(request({}, a), store));
+  const other = { authorization: "Bearer " + next.token };
+  assert.ok(await authenticate(request({}, other), store));
+  sessions.get(digest(next.token))!.expiresAt = new Date(0);
+  assert.equal(await authenticate(request({}, other), store), null);
+  assert.deepEqual(await (await list(a)).json(), { tokens: [] });
+});
+
+test("token management requires the current browser account and validates writes", async () => {
+  const { store } = memory();
+  const web = await browser(store, "manager@example.test");
+  const ev = await (await handleAccount(request(profile), "eval", store)).json();
+  const pat = await (await handleAccount(request({ label: "Test" }, web), "createToken", store)).json();
+  for (const action of ["listTokens", "createToken", "revokeToken"]) {
+    assert.equal((await handleAccount(request({}), action, store)).status, 401);
+    for (const token of [ev.token, pat.token]) {
+      assert.equal((await handleAccount(request({}, { ...web, authorization: "Bearer " + token }), action, store)).status, 403);
+    }
+    if (action !== "listTokens") {
+      assert.equal((await handleAccount(request({}, { ...web, origin: "https://elsewhere.test" }), action, store)).status, 403);
+    }
+  }
+  for (const body of [{ label: " " }, { label: "a".repeat(41) }, { label: "Test", userId: "x" }]) {
+    assert.equal((await handleAccount(request(body, web), "createToken", store)).status, 400);
+  }
+  assert.equal((await handleAccount(request({ id: "bad" }, web), "revokeToken", store)).status, 400);
+  assert.equal(await authenticate(request({}, { cookie: "twiggy_session=" + pat.token }), store), null);
+  assert.equal(await authenticate(request({}, { authorization: "Bearer " + web.cookie.split("=")[1] }), store), null);
+  await handleAccount(request({}, web), "logout", store);
+  assert.ok(await authenticate(request({}, { authorization: "Bearer " + pat.token }), store));
+});
+
+test("required authentication rejects missing, expired, replaced and malformed credentials", async () => {
+  const { store, sessions } = memory();
+  const a = await browser(store, "old@example.test");
+  const b = await browser(store, "new@example.test");
+  const stale = { ...a, cookie: b.cookie };
+  const valid = await requireUser(request({}, b), store);
+  assert.ok(!(valid instanceof Response) && valid.id === "new@example.test");
+  const ev = await (await handleAccount(request(profile), "eval", store)).json();
+  assert.ok(!((await requireUser(request({}, { authorization: "Bearer " + ev.token }), store)) instanceof Response));
+  sessions.get(digest(a.cookie.split("=")[1]))!.expiresAt = new Date(0);
+  const invalid: Record<string, string>[] = [{}, a, stale, { cookie: b.cookie, authorization: "Bearer bad" }];
+  for (const headers of invalid) {
+    const result = await requireUser(request({}, headers), store);
+    assert.ok(result instanceof Response);
+    assert.equal(result.status, 401);
+    assert.equal(result.headers.get("www-authenticate"), "Bearer");
+  }
+  assert.equal((await handleAccount(request({ label: "stale" }, stale), "createToken", store)).status, 401);
+  assert.equal((await handleAccount(request({}, stale), "logout", store)).status, 401);
+  assert.ok(await authenticate(request({}, b), store));
 });

@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DishCards, type Match } from "./dish-cards";
 import { Icon } from "./symbols";
 
 import { useAccount } from "./account";
 import { allergenLabels as allergens, destinations, type City } from "../commerce/preferences";
 
-async function search(form: HTMLFormElement, signal: AbortSignal) {
+async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: string) {
   const fields = new FormData(form);
   const response = await fetch("/api/search", {
     method: "POST", signal,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(viewKey && { "X-Twiggy-View": viewKey }) },
     body: JSON.stringify({
       city: fields.get("city"), cuisine: fields.get("cuisine"), minRating: Number(fields.get("minRating")),
       diet: fields.get("diet"), dishName: fields.get("dishName"),
@@ -20,19 +20,24 @@ async function search(form: HTMLFormElement, signal: AbortSignal) {
       minSpice: Number(fields.get("minSpice"))
     })
   });
+  if (response.status === 401) return null;
   const data = await response.json();
   if (!response.ok) return { error: data.error.message as string };
   return { results: data.results as Match[] };
 }
 
 export function DishSearch() {
-  const { city, user, ready } = useAccount();
+  const { city, user, ready, expired, open } = useAccount();
   if (!ready) return <p role="status">Loading preferences…</p>;
+  if (expired) return <div className="notice panel" role="alert">
+    Your session changed or could not be verified. Search paused to protect your saved preferences.{" "}
+    <button type="button" className="account-toggle" onClick={open}>Sign in again</button>
+  </div>;
   return <SearchForm key={JSON.stringify([city, user])} />;
 }
 
 function SearchForm() {
-  const { city, changeCity, user, open } = useAccount();
+  const { city, changeCity, user, open, expire } = useAccount();
   const profile = user?.profile;
   const form = useRef<HTMLFormElement>(null);
   const active = useRef<AbortController | null>(null);
@@ -40,21 +45,23 @@ function SearchForm() {
   const [sort, setSort] = useState("eta");
   const loading = !state.results && !state.error;
 
-  function runSearch() {
+  const runSearch = useCallback(() => {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    search(form.current!, controller.signal).then(result => {
-      if (!controller.signal.aborted) setState(result);
+    search(form.current!, controller.signal, user?.viewKey).then(result => {
+      if (controller.signal.aborted) return;
+      if (result === null) expire();
+      else setState(result);
     }).catch(() => {
       if (!controller.signal.aborted) setState({ error: "Could not reach the catalogue. Please try again." });
     });
-  }
+  }, [user?.viewKey, expire]);
 
   useEffect(() => {
     runSearch();
     return () => active.current?.abort();
-  }, []);
+  }, [runSearch]);
 
   function submit() {
     setState({});
@@ -70,7 +77,7 @@ function SearchForm() {
       current.querySelector<HTMLInputElement>('input[name="budgetMode"][value="under"]')!.checked = true;
     }
     if (kind === "peanut-free") {
-      current.querySelector<HTMLInputElement>('input[name="allergens"][value="peanut"]')!.checked = true;
+      current.querySelector<HTMLInputElement>('input[type="checkbox"][name="allergens"][value="peanut"]')!.checked = true;
     }
     if (kind === "quick") current.querySelector<HTMLInputElement>('input[name="maxMinutes"]')!.value = "30";
     if (kind === "spicy") current.querySelector<HTMLInputElement>('input[name="minSpice"][value="4"]')!.checked = true;
@@ -171,6 +178,8 @@ function SearchForm() {
         <fieldset>
           <legend>Allergens to avoid</legend>
           <div className="allergens flex flex-wrap gap-2">
+            {/* Disabled checkboxes are omitted from FormData. Send the saved tags too. */}
+            {profile?.allergens.map(tag => <input key={tag} type="hidden" name="allergens" value={tag} />)}
             {Object.entries(allergens).map(([tag, name]) => (
               <label key={tag}>
                 <input className="sr-only" type="checkbox" value={tag} name="allergens" disabled={profile?.allergens.some(t => t === tag)} defaultChecked={profile ? profile.allergens.some(t => t === tag) : tag === "peanut"} />

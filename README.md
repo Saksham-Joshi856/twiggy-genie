@@ -9,7 +9,8 @@ and estimated delivery time. Ordering and chat are planned.
 Use Node.js 24 LTS and npm. Prisma 7.10.1's compatibility check warns on
 Node 26. From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
-[Neon connectivity](#neon-connectivity) and the setup below for a fresh branch.
+[Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
+check that your development database has both migrations applied.
 
 ```sh
 npm ci
@@ -108,9 +109,12 @@ that branch and the same database. Check the branch in Neon before running
 any writes. Matching hostnames alone cannot identify production. Inspect
 the target schema in Neon and run `npx prisma migrate status` to review
 pending migrations.
-For initial setup expect an empty application schema and only
-`20261221124032_init_commerce` pending. Stop on unexpected objects or
-migrations. Prisma deploy applies **all** pending migrations.
+For a fresh database expect `20261221124032_init_commerce` followed by
+[`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql).
+A seeded Day 1 branch should only have the second migration pending.
+Stop on unexpected objects or migrations. Prisma deploy applies **all**
+pending migrations. Stop the old app before migrating since new credentials
+must specify a kind. Restart it after regenerating Prisma Client.
 
 ```sh
 npx prisma migrate deploy
@@ -154,9 +158,9 @@ and a unique test password of 12–128 characters. Choose a city, dietary
 preference, budget and allergens. **Profile** lets you edit preferences or
 sign out. Registration signs you in. Guests can still search.
 
-The database uses the existing User, AccessToken and Profile tables.
-No new migration, seed, environment variables or packages are required
-when upgrading the seeded Day 1 project. Run the local site on localhost
+The token migration classifies existing credentials by account type.
+No repeat seed, new environment variables or packages are required.
+Run the local site on localhost
 and use HTTPS when hosting it. Browser account mutations require a matching
 Origin. Serve the UI and API on the same origin.
 
@@ -166,8 +170,33 @@ Origin. Serve the UI and API on the same origin.
 | POST /api/auth/login | Sign in with email and password |
 | GET /api/auth/session | Read the current name and profile or a null user |
 | PUT /api/profile | Replace the signed-in user's city, deliveryAddress, diet, allergens and budget |
-| POST /api/auth/logout | Revoke the current session |
+| POST /api/auth/logout | Revoke the current browser session |
+| GET /api/auth/tokens | List active personal token metadata for this browser account |
+| POST /api/auth/tokens | Send `{"label":"My laptop"}` and receive the new token and its metadata once |
+| DELETE /api/auth/tokens | Send `{"id":"<token UUID>"}` to revoke one personal token |
 | POST /api/eval/token | Create a new evaluation user and return a one-hour bearer token |
+
+### Personal tokens
+
+Open **Profile → Manage API tokens**. Name the client and select
+**Generate token**. Copy it into the trusted client's private bearer
+credential setting before selecting **Done**. Closing the panel discards
+the displayed secret. If you lose it, revoke it and generate another.
+Choose a descriptive label without secrets. Each token lasts 30 days
+unless revoked. Signing out ends the current browser session only.
+The active list contains labels, IDs and dates. Creating and revoking
+tokens requires a signed-in browser and a matching Origin.
+
+Use `Authorization: Bearer <token>` for `POST /api/search`. Both personal
+and evaluation tokens apply their owner's current profile. The remote
+`/mcp` endpoint is still pending.
+
+To check session expiry, open the signed-in site in two tabs. Sign out
+in the second tab, then press **Search dishes** in the first. Expect a
+sign-in prompt and no results. Signing back in restores profile search.
+A fresh guest page can still search.
+
+### Evaluation tokens
 
 For an isolated evaluator identity, run this PowerShell example against
 a running development server. It creates one database user and saves the
@@ -183,7 +212,7 @@ $matches = Invoke-RestMethod -Method Post -Uri "$base/api/search" -Headers $head
 $matches.results | Select-Object -First 3 dish, kind, totalPaise
 ```
 
-The response to token creation is exactly `{"token":"..."}`. Search
+The response from `POST /api/eval/token` is exactly `{"token":"..."}`. Search
 checks the saved profile even when the request asks for broader results.
 In this example the returned dishes must be vegetarian, exclude declared
 peanuts and cost at most 50,000 paise. A wrong or expired bearer returns
@@ -308,7 +337,7 @@ does not run an AI agent, change a cart or place an order.
   checks for pooled and direct Neon endpoints.
 - Development Neon — ten commerce tables, a repeatable v1 catalogue import
   and read-only verification against the original files.
-- Implemented — registration, sign-in, profile edits, sign-out and evaluation tokens.
+- Implemented — registration, sign-in, profile edits, sign-out, personal tokens and evaluation tokens.
 - Pending — remaining commerce endpoints, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
@@ -349,3 +378,16 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
 - 22 Dec 2026 — Integrated the v0 food discovery redesign as the starting
   point for Day 2. Codex wrote the account, profile, evaluation token and
   six-city search changes and added authentication and catalogue tests.
+- 22 Dec 2026 — Codex implemented personal token management and fixed
+  signed-in searches becoming guest searches after logout in another tab.
+  All 49 unit/API and 27 data tests passed, along with typecheck, lint and
+  build. Chromium against disposable PostgreSQL verified revocation, owner
+  isolation and a 401 followed by successful sign-in and search.
+- 22 Dec 2026 — Saksham applied the token migration to the Neon development
+  branch and verified all 3,000 dishes. On Windows, all 76 tests, typecheck,
+  lint and the production build passed. Two authenticated searches returned
+  285 matches for one serving and 104 for two. Both stayed within the saved
+  budget and passed the diet, declared peanut, ETA and price checks.
+  Reusing a revoked token returned HTTP 401. After sign-out in another tab,
+  the original tab cleared its results and prompted for sign-in. Verification
+  on a public deployment is pending.

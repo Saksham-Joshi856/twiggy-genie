@@ -4,23 +4,20 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 22 Dec, setup awaiting review.** The starting point
-is the merged v0 design at `835c260` and the participant's unpushed Day 2
-changes. Inspect the existing diff before adding code. Do not reapply the
-original patch. A checked box means that the stated acceptance check passed
-and the owner reviewed it.
+**Current checkpoint · 22 Dec.** Phase 2.1B.1 passed the local checks
+against the Neon development branch. Phase 2.1B.2 is next for review.
+Public deployment and live verification are pending.
+A checked box means the acceptance check passed and the owner reviewed it.
 
 ## 22 Dec · Commerce API and first live order
 
-- [ ] **Setup.** Review AGENTS.md, BRIEF.md, this checklist and AI_LOG.md.
+- [x] **Setup.** Review AGENTS.md, BRIEF.md, this checklist and AI_LOG.md.
   Keep the existing Next.js instructions and the local implementation.
-- [ ] **1. Auth and tokens.** Review the existing signup, login, logout,
-  HttpOnly session and fresh evaluation-user flow. Add an authenticated
-  personal-token action for registered users. Show the 32-byte random
-  credential once, persist its SHA-256 digest and support revocation.
-  Centralize cookie and bearer verification in `requireUser(request)`.
-  Test absent, invalid, expired and revoked credentials, wrong passwords
-  and isolation between two accounts. The local patch uses scrypt. Decide
+- [x] **1A. Accounts and personal tokens.** Verified browser sessions,
+  evaluation users, personal token creation and revocation, owner isolation
+  and the search prompt after sign-out in a different tab. See the
+  [review log](AI_LOG.md) for the automated and manual checks.
+- [ ] **1B. Passwords and demo accounts.** Current logins use scrypt. Decide
   how to adopt the guide's Argon2id or bcrypt while keeping existing logins
   valid. Create two isolated synthetic demo accounts through an explicit
   seed and document the public demo logins. Never reuse real credentials.

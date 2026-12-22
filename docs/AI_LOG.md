@@ -47,7 +47,56 @@ tests from personal review. Never record credentials or real user data.
 - The guide's example lifecycle omitted ACCEPTED. The portal requires it.
   The existing patch issues evaluation credentials, while registered users
   still need personal MCP tokens. Profile GET and a maximum ETA are pending.
-- Owner review is pending. Record the decisions here after review.
+- Saksham pushed the setup and account changes, then approved Phase 2.1B.1.
+  He reported 11 matching database searches on port 3001.
+
+## 22 December · Phase 2.1B.1 · Personal tokens and stale searches
+
+- 22 Dec 2026 — Codex implemented personal token management and fixed
+  signed-in searches becoming guest searches after logout in another tab.
+  All 49 unit/API and 27 data tests passed, along with typecheck, lint and
+  build. Chromium against disposable PostgreSQL verified revocation, owner
+  isolation and a 401 followed by successful sign-in and search.
+- 22 Dec 2026 — Saksham applied the token migration to the Neon development
+  branch and verified all 3,000 dishes. On Windows, all 76 tests, typecheck,
+  lint and the production build passed. Two authenticated searches returned
+  285 matches for one serving and 104 for two. Both stayed within the saved
+  budget and passed the diet, declared peanut, ETA and price checks.
+  Reusing a revoked token returned HTTP 401. After sign-out in another tab,
+  the original tab cleared its results and prompted for sign-in. Verification
+  on a public deployment is pending.
+- The original stale-tab regression returned 200 after sign-out. Codex
+  added a browser view marker and explicit saved tags, plus token creation,
+  listing and revocation. A 30-day personal token is independent of logout.
+- The new migration ran on disposable PostgreSQL with fresh and existing
+  credentials. The production build authenticated both legacy credential
+  types. The browser checks used synthetic accounts and the v1 catalogue.
+- The first Windows request had no bearer header, so it returned 469 guest
+  results. A later connection failure produced no results to check. The
+  rerun verified the session and required a successful, nonempty response
+  before comparing dish IDs with the supplied catalogue. These are search
+  checks. Agent evaluation against the supplied intents is still pending.
+
+### Files in this step
+
+| File | Purpose |
+| --- | --- |
+| `prisma/schema.prisma` | Declare token kind and display label |
+| `prisma/migrations/20261222090000_access_token_kind/migration.sql` | Backfill existing credentials by account type |
+| `src/auth/credentials.ts` | Select prefix and lifetime for each credential |
+| `src/auth/store.ts` | Define typed lookup and token management operations |
+| `src/lib/accounts.ts` | Limit database operations to the right owner and credential kind |
+| `src/auth/handlers.ts` | Verify identity, check the view marker and handle token requests |
+| `src/app/api/auth/[action]/route.ts` | Route GET, POST and DELETE for personal tokens |
+| `src/app/account.tsx` | Show token settings and handle sign-in recovery |
+| `src/app/personal-tokens.tsx` | Name, display once, copy, list and revoke personal tokens |
+| `src/app/globals.css` | Style the token panel and hidden profile form |
+| `src/app/dish-search.tsx` | Send the view marker and saved allergens, clear stale results |
+| `test/account.test.ts` | Cover stale tabs, expiry, credential types and account isolation |
+| `README.md` | Document upgrades and token usage |
+| `ARCHITECTURE.md` | Explain identity and search decisions |
+| `docs/EXECUTION.md` | Update the review checkpoint |
+| `docs/AI_LOG.md` | Record work, tests and pending verification |
 
 ## Entry format for subsequent steps
 

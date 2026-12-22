@@ -3,6 +3,12 @@ import { getPrisma } from "./prisma.ts";
 import { destinations, isCity, type Preferences } from "../commerce/preferences.ts";
 import type { AccountStore } from "../auth/store.ts";
 
+const tokenFields = { id: true, label: true, createdAt: true, expiresAt: true } as const;
+
+function activePersonal(userId: string) {
+  return { userId, kind: "PERSONAL" as const, revokedAt: null, expiresAt: { gt: new Date() } };
+}
+
 const publicFields = {
   id: true, name: true,
   profile: { select: {
@@ -50,17 +56,33 @@ export const accounts: AccountStore = {
   async addSession(userId, session) {
     await getPrisma().accessToken.create({ data: { userId, ...session }, select: { id: true } });
   },
-  async resolve(tokenHash, evaluation) {
+  async createPersonal(userId, session, label) {
+    return getPrisma().accessToken.create({
+      data: { userId, ...session, label }, select: tokenFields
+    });
+  },
+  async listPersonal(userId) {
+    return getPrisma().accessToken.findMany({
+      where: activePersonal(userId), select: tokenFields, orderBy: { createdAt: "desc" }
+    });
+  },
+  async revokePersonal(userId, id) {
+    const result = await getPrisma().accessToken.updateMany({
+      where: { ...activePersonal(userId), id }, data: { revokedAt: new Date() }
+    });
+    return result.count === 1;
+  },
+  async resolve(tokenHash, kind) {
     const match = await getPrisma().accessToken.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() },
-        user: { accountType: evaluation ? "EVALUATION" : "REGISTERED" } },
+      where: { tokenHash, kind, revokedAt: null, expiresAt: { gt: new Date() },
+        user: { accountType: kind === "EVALUATION" ? "EVALUATION" : "REGISTERED" } },
       select: { user: { select: publicFields } }
     });
     return match && identity(match.user);
   },
-  async revoke(tokenHash) {
+  async revokeWeb(tokenHash) {
     await getPrisma().accessToken.updateMany({
-      where: { tokenHash, revokedAt: null }, data: { revokedAt: new Date() }
+      where: { tokenHash, kind: "WEB", revokedAt: null }, data: { revokedAt: new Date() }
     });
   },
   async update(userId, profile) {

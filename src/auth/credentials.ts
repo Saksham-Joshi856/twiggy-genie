@@ -1,3 +1,4 @@
+import type { TokenKind } from "./store.ts";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
 function derive(password: string, salt: Buffer): Promise<Buffer> {
@@ -24,9 +25,15 @@ export function digest(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export function issue(evaluation: boolean) {
-  const token = (evaluation ? "eval_" : "web_") + randomBytes(32).toString("base64url");
-  const seconds = evaluation ? 3600 : 7 * 86400;
-  const row = { tokenHash: digest(token), expiresAt: new Date(Date.now() + seconds * 1000) };
+const lifetimes = {
+  WEB: { prefix: "web_", seconds: 7 * 86400 },
+  EVALUATION: { prefix: "eval_", seconds: 3600 },
+  PERSONAL: { prefix: "pat_", seconds: 30 * 86400 }
+};
+
+export function issue(kind: TokenKind) {
+  const { prefix, seconds } = lifetimes[kind];
+  const token = prefix + randomBytes(32).toString("base64url");
+  const row = { kind, tokenHash: digest(token), expiresAt: new Date(Date.now() + seconds * 1000) };
   return { token, seconds, row };
 }

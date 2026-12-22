@@ -15,6 +15,22 @@ closed. The session resolver checks the account type as well as expiry
 and revocation. Profile writes accept only browser sessions and derive the
 owner from the resolved token. A user ID in the request is rejected.
 
+The access token migration assigns older registered credentials to WEB
+and older evaluation credentials to EVALUATION. PERSONAL tokens are new.
+Only the creation response contains the 32-byte random personal credential
+encoded with a `pat_` prefix. Its lifetime is 30 days. Listing and revocation
+filter on owner, PERSONAL kind, expiry and revocation. Revoking a foreign
+or inactive ID returns the same 404. Logout targets only the WEB digest.
+
+`authenticate` distinguishes absent credentials from invalid ones for
+guest search. `requireUser` rejects either case on protected operations.
+A signed-in page sends `X-Twiggy-View`, a marker derived from the session
+with a separate hash input. It cannot authenticate a request. If another
+tab removes or replaces the cookie, the marker no longer matches. Search
+returns 401 and the UI clears the results and asks the user to sign in.
+The form also submits the checked, disabled allergen values explicitly.
+The server always reapplies the stored restrictions for valid credentials.
+
 Search combines the saved and requested allergen sets, takes the more
 restrictive diet and enforces both spending limits. A request can narrow a
 preference. Broadening saved preferences requires a deliberate profile edit.
@@ -161,7 +177,7 @@ erDiagram
 | --- | --- | --- |
 | User | UUID `id` | Name, account type, optional unique email and optional password hash. An evaluation user can start with a generated display name and no registration credentials. |
 | Profile | `userId` | Also a foreign key to User, so each user has at most one profile. Stores city, diet, allergens and budget. Includes the delivery address and demo coordinates. |
-| AccessToken | UUID `id` | Each token belongs to one user. Its unique hash supports lookup. Expiry and revocation determine usability. |
+| AccessToken | UUID `id` | Each token belongs to one user. The unique digest supports lookup. Kind, account type, expiry and revocation determine usability. Personal tokens carry a display label. |
 | Restaurant | Official text `id` | City, cuisine, coordinates, rating, hours, open flag and price band. No restaurant descriptions. |
 | Dish | Official text `id` | Belongs to one restaurant. Stores the structured food attributes, price, prep time and rating. Names may repeat. |
 | Cart | UUID `id` | Unique `userId` allows one reusable draft per user. Optional `restaurantId` and a version starting at zero. |

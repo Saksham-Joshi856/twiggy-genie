@@ -76,7 +76,15 @@ model Profile {
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 }
 
+enum TokenKind {
+  WEB
+  EVALUATION
+  PERSONAL
+}
+
 model AccessToken {
+  kind      TokenKind
+  label     String?   @db.VarChar(40)
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @db.Uuid
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)

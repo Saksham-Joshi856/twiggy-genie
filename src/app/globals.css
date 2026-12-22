@@ -298,3 +298,13 @@ input { accent-color: #e87916; }
 .profile-summary { text-align: left; font-size: 13px; }
 @media (max-width: 920px) { .site-header .main-nav { display: none; } }
 @media (max-width: 465px) { .account-tools .location-pill { display: none; } }
+
+.account-dialog form[hidden] { display: none; }
+.token-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; font-size: 14px; }
+.token-panel h3 { font-weight: 700; }
+.token-panel button[type=button] { cursor: pointer; color: #933e08; font-weight: 600; padding-block: 8px; }
+.token-panel button:disabled { opacity: .55; cursor: default; }
+.token-secret { border: 1px solid #dfd2c2; border-radius: 12px; padding: 12px; background: white; }
+.token-secret input { margin-block: 8px; font-family: monospace; }
+.token-secret button { margin-right: 18px; }
+.token-row { display: flex; gap: 12px; justify-content: space-between; align-items: center; overflow-wrap: anywhere; }

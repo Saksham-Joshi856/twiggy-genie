@@ -1,10 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { allergenLabels, destinations, dietLabels, type City, type Viewer } from "../commerce/preferences";
 
+import { PersonalTokens } from "./personal-tokens";
+
 type Account = {
-  user: Viewer | null;
+  user: (Viewer & { viewKey: string }) | null;
+  expired: boolean;
+  expire: () => void;
   city: City;
   changeCity: (city: City) => void;
   ready: boolean;
@@ -24,12 +28,22 @@ const titles = { login: "Sign in", signup: "Create account", profile: "Your prof
 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [user, setUser] = useState<Viewer | null>(null);
+  const [user, setUser] = useState<Account["user"]>(null);
+  const [expired, setExpired] = useState(false);
+  const [tokensOpen, setTokensOpen] = useState(false);
   const [guestCity, setGuestCity] = useState<City>("Bengaluru");
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>("login");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const expire = useCallback(() => {
+    setExpired(true);
+    setTokensOpen(false);
+    setUser(null);
+    setMode("login");
+    setMessage("Your session changed. Please sign in again.");
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,11 +54,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         if (!controller.signal.aborted) setUser(data.user);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setMessage("Could not retrieve your profile. Please retry.");
+        if (!controller.signal.aborted) expire();
       })
       .finally(() => { if (!controller.signal.aborted) setReady(true); });
     return () => controller.abort();
-  }, []);
+  }, [expire]);
 
   const profile = user?.profile;
   const city = profile?.city ?? guestCity;
@@ -60,17 +74,19 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     try {
       const response = await fetch(action === "profile" ? "/api/profile" : "/api/auth/" + action, {
         method: action === "profile" ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        headers: {
+          "Content-Type": "application/json",
+          ...(user && { "X-Twiggy-View": user.viewKey })
+        },
+        body: JSON.stringify(payload)
       });
       const data = await response.json();
       if (!response.ok) {
-        if (response.status === 401 && action === "profile") {
-          setUser(null);
-          setMode("login");
-        }
+        if (response.status === 401 && user) expire();
         setMessage(data.error.message);
         return;
       }
+      setExpired(false);
       setUser(data.user);
       dialog.current?.close();
     } catch {
@@ -88,15 +104,18 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AccountContext.Provider value={{ user, city, changeCity: setGuestCity, ready, open }}>
+    <AccountContext.Provider value={{ user, city, changeCity: setGuestCity, ready, open, expired, expire }}>
       {children}
       <dialog ref={dialog} className="account-dialog" aria-labelledby="account-title"
-        onClose={() => dialog.current?.querySelector("form")?.reset()}>
+        onClose={() => {
+          setTokensOpen(false);
+          dialog.current?.querySelector("form")?.reset();
+        }}>
         <div className="account-heading">
-          <h2 id="account-title">{titles[mode]}</h2>
+          <h2 id="account-title">{tokensOpen ? "Personal API tokens" : titles[mode]}</h2>
           <button type="button" aria-label="Close" onClick={() => dialog.current?.close()}>×</button>
         </div>
-        <form key={mode} onSubmit={save}>
+        <form hidden={tokensOpen} key={mode} onSubmit={save}>
           {mode === "signup" && <label>Name<input name="name" required maxLength={80} autoComplete="name" /></label>}
           {mode !== "profile" && <>
             <label>Email<input type="email" name="email" required maxLength={254} autoComplete="email" /></label>
@@ -127,13 +146,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           </>}
           {message && <p role="alert">{message}</p>}
           <button className="submit" disabled={busy}>{busy ? "Please wait…" : mode === "profile" ? "Save profile" : titles[mode]}</button>
-          {mode === "profile" ?
-            <button type="button" disabled={busy} onClick={() => send("logout", {})}>Sign out</button> :
+          {mode === "profile" ? <>
+            <button type="button" disabled={busy} onClick={() => setTokensOpen(true)}>Manage API tokens</button>
+            <button type="button" disabled={busy} onClick={() => send("logout", {})}>Sign out</button>
+          </> :
             <button type="button" disabled={busy} onClick={() => {
               setMode(mode === "login" ? "signup" : "login");
               setMessage("");
             }}>{mode === "login" ? "New to Twiggy? Create account" : "Already registered? Sign in"}</button>}
         </form>
+        {tokensOpen && user && <PersonalTokens viewKey={user.viewKey} expire={expire}
+          back={() => setTokensOpen(false)} />}
       </dialog>
     </AccountContext.Provider>
   );
