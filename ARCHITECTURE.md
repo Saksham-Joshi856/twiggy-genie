@@ -3,8 +3,26 @@
 ## Identity and saved preferences
 
 Browser sign-up creates a user, profile and session in a single nested Prisma
-write. Login verifies a salted scrypt digest (N=65536, r=8, p=2). Session
-tokens contain 32 random bytes. Only the SHA-256 digest is stored. Browser
+write. New passwords use async Argon2id with a fresh 16-byte salt,
+19 MiB of memory, two passes, one lane and a 32-byte output. The existing
+passwordHash column stores a PHC string. Verification accepts only the
+configured format and the previous scrypt-v1 format (N=65536, r=8, p=2).
+Missing users and invalid records still run the current password function.
+
+For an existing scrypt login, the server verifies the submitted password
+before deriving its Argon2id replacement. A nested Prisma update checks the
+owner and previously verified hash, saves the replacement when needed and
+creates the session atomically. A changed record returns 409 so the user can
+retry. A second successful login keeps the Argon2id hash. Existing sessions
+stay valid. Dormant accounts keep their old hash until password login.
+
+Two fixed UUIDs and reserved emails separate the public demo accounts.
+An explicit transaction creates only missing user/profile pairs. It aborts
+on an unexpected ID, email or account type. Visitors sharing one demo login
+share that profile and can manage its tokens. Demo data must be fictional.
+The evaluation endpoint still creates a new identity for every valid call.
+
+Session tokens contain 32 random bytes. Only the SHA-256 digest is stored. Browser
 sessions use a seven-day HttpOnly, SameSite=Lax cookie with Secure on HTTPS
 or in production. Logout revokes the current digest.
 

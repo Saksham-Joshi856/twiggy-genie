@@ -11,7 +11,7 @@ export type AccountStore = {
   register(account: Registration, session: Session): Promise<boolean>;
   evaluate(profile: Preferences, session: Session): Promise<void>;
   login(email: string): Promise<(Identity & { passwordHash: string | null }) | null>;
-  addSession(userId: string, session: Session): Promise<void>;
+  finishLogin(userId: string, verifiedHash: string, session: Session, upgrade?: string): Promise<boolean>;
   createPersonal(userId: string, session: Session, label: string): Promise<TokenInfo>;
   listPersonal(userId: string): Promise<TokenInfo[]>;
   revokePersonal(userId: string, id: string): Promise<boolean>;

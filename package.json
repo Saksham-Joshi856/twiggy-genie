@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.7.0"
   },
   "overrides": {
     "@prisma/config": {
@@ -13,6 +13,7 @@
   "scripts": {
     "postinstall": "prisma generate",
     "db:check": "tsx scripts/check-db.ts",
+    "db:seed:demo": "node scripts/seed-demo.ts",
     "db:seed": "tsx scripts/seed-catalogue.ts",
     "db:verify": "tsx scripts/verify-catalogue.ts",
     "db:search": "tsx scripts/verify-search.ts",

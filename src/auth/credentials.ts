@@ -1,9 +1,17 @@
 import type { TokenKind } from "./store.ts";
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { argon2, createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+
+const cost = { memory: 19456, passes: 2, parallelism: 1, tagLength: 32 };
+const prefix = `$argon2id$v=19$m=${cost.memory},t=${cost.passes},p=${cost.parallelism}$`;
+
+// PHC strings use standard base64 without padding. Never take KDF costs from input.
+function base64(value: Buffer) {
+  return value.toString("base64").replace(/=+$/, "");
+}
 
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(password, salt, 64, { N: 65536, r: 8, p: 2, maxmem: 96 * 1024 * 1024 },
+    argon2("argon2id", { ...cost, message: password, nonce: salt },
       (error, result) => error ? reject(error) : resolve(result));
   });
 }
@@ -11,14 +19,28 @@ function derive(password: string, salt: Buffer): Promise<Buffer> {
 export async function hashPassword(password: string) {
   const salt = randomBytes(16);
   const key = await derive(password, salt);
-  return ["scrypt-v1", salt.toString("hex"), key.toString("hex")].join(":");
+  return prefix + base64(salt) + "$" + base64(key);
 }
 
-export async function matchesPassword(password: string, encoded?: string | null) {
-  // Missing users still incur the full password-check cost.
-  const parts = /^scrypt-v1:([a-f0-9]{32}):([a-f0-9]{128})$/.exec(encoded ?? "");
-  const actual = await derive(password, parts ? Buffer.from(parts[1], "hex") : Buffer.alloc(16));
-  return !!parts && timingSafeEqual(actual, Buffer.from(parts[2], "hex"));
+export async function verifyPassword(password: string, encoded?: string | null) {
+  const legacy = /^scrypt-v1:([a-f0-9]{32}):([a-f0-9]{128})$/.exec(encoded ?? "");
+  if (legacy) {
+    const key = await new Promise<Buffer>((resolve, reject) => {
+      scrypt(password, Buffer.from(legacy[1], "hex"), 64,
+        { N: 65536, r: 8, p: 2, maxmem: 96 * 1024 * 1024 },
+        (error, result) => error ? reject(error) : resolve(result));
+    });
+    return timingSafeEqual(key, Buffer.from(legacy[2], "hex")) ? "legacy" : null;
+  }
+
+  const fields = encoded?.startsWith(prefix)
+    ? /^([A-Za-z0-9+/]{22})\$([A-Za-z0-9+/]{43})$/.exec(encoded.slice(prefix.length))
+    : null;
+  // Unknown users and invalid records still incur a full Argon2id operation.
+  const salt = fields ? Buffer.from(fields[1], "base64") : Buffer.alloc(16);
+  const actual = await derive(password, salt);
+  if (!fields || base64(salt) !== fields[1]) return null;
+  return timingSafeEqual(Buffer.from(base64(actual)), Buffer.from(fields[2])) ? "current" : null;
 }
 
 export function digest(token: string) {

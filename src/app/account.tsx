@@ -6,7 +6,7 @@ import { allergenLabels, destinations, dietLabels, type City, type Viewer } from
 import { PersonalTokens } from "./personal-tokens";
 
 type Account = {
-  user: (Viewer & { viewKey: string }) | null;
+  user: (Viewer & { viewKey: string; publicDemo?: boolean }) | null;
   expired: boolean;
   expire: () => void;
   city: City;
@@ -115,6 +115,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           <h2 id="account-title">{tokensOpen ? "Personal API tokens" : titles[mode]}</h2>
           <button type="button" aria-label="Close" onClick={() => dialog.current?.close()}>×</button>
         </div>
+        {user?.publicDemo && <p role="note" className="mb-3 text-sm">
+          Shared demo account. Use fictional details only. Other visitors can see changes and revoke tokens.
+        </p>}
         <form hidden={tokensOpen} key={mode} onSubmit={save}>
           {mode === "signup" && <label>Name<input name="name" required maxLength={80} autoComplete="name" /></label>}
           {mode !== "profile" && <>

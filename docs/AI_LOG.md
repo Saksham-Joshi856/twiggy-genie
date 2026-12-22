@@ -98,6 +98,50 @@ tests from personal review. Never record credentials or real user data.
 | `docs/EXECUTION.md` | Update the review checkpoint |
 | `docs/AI_LOG.md` | Record work, tests and pending verification |
 
+## 22 December · Phase 2.1B.2 · Passwords and demo accounts
+
+- 22 Dec 2026 — Codex added Argon2id for new registrations and a one-time
+  upgrade for successful scrypt logins. Two new tests failed before the
+  change. All 58 unit/API and 27 catalogue tests then passed, along with
+  typecheck, lint and build. On disposable PostgreSQL, the explicit seed
+  created both demo accounts, skipped both on a repeat run and refused
+  an email collision. Each account returned its own filtered results.
+- 22 Dec 2026 — Saksham ran all 85 tests, typecheck, lint and the production
+  build successfully on Windows. The first seed on the development branch
+  of Neon created two accounts. The second found both and created none.
+  He signed in to the accounts in separate normal and incognito windows.
+  Public deployment and live verification are pending.
+- A failed legacy login left the hash unchanged. A valid login upgraded
+  it once and the next login kept the new hash. Editing one public demo
+  profile left the other unchanged. The seed preview and mismatched-target
+  check created no users.
+- With the production build and an isolated PostgreSQL database, Chromium
+  checked the demo notice at 390 px, registration, sign-in, token revocation
+  and the expired-tab recovery flow. Those tests used only local data.
+- Proposed commit — “Upgrade passwords on sign-in and add two demo accounts”.
+
+### Files in this step
+
+| File | Purpose |
+| --- | --- |
+| `src/auth/credentials.ts` | Hash new passwords and verify current and older formats |
+| `src/auth/handlers.ts` | Decide when to upgrade, reserve demo emails and flag shared accounts |
+| `src/auth/store.ts` | Describe the conditional login write |
+| `src/lib/accounts.ts` | Save any upgrade and create the session together |
+| `src/auth/demo.ts` | Define the two reserved account identities |
+| `src/app/account.tsx` | Warn demo users that their changes are shared |
+| `scripts/demo-accounts.ts` | Define synthetic credentials, target validation and collision checks |
+| `scripts/seed-demo.ts` | Preview the target or create missing accounts in a transaction |
+| `test/account.test.ts` | Cover login upgrades, failed logins, races and reserved emails |
+| `test/password.test.ts` | Check salts, Unicode and invalid records |
+| `test/demo-accounts.test.ts` | Check fixture data, seed selection and target matching |
+| `package.json` | Add the explicit seed command and the minimum Node version |
+| `package-lock.json` | Match the root Node version requirement |
+| `README.md` | Document demo logins and setup |
+| `ARCHITECTURE.md` | Explain upgrades and shared demo identity |
+| `docs/EXECUTION.md` | Record the next review checkpoint |
+| `docs/AI_LOG.md` | Document the work and checks |
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

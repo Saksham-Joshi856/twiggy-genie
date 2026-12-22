@@ -53,8 +53,19 @@ export const accounts: AccountStore = {
     });
     return row && { ...identity(row), passwordHash: row.passwordHash };
   },
-  async addSession(userId, session) {
-    await getPrisma().accessToken.create({ data: { userId, ...session }, select: { id: true } });
+  async finishLogin(id, verifiedHash, session, upgrade) {
+    // One nested write. A concurrent password change must win over this login.
+    try {
+      await getPrisma().user.update({
+        where: { id, accountType: "REGISTERED", passwordHash: verifiedHash },
+        data: { ...(upgrade && { passwordHash: upgrade }), tokens: { create: session } },
+        select: { id: true }
+      });
+      return true;
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2025") return false;
+      throw error;
+    }
   },
   async createPersonal(userId, session, label) {
     return getPrisma().accessToken.create({

@@ -1,4 +1,5 @@
-import { digest, hashPassword, issue, matchesPassword } from "./credentials.ts";
+import { isDemoAccount, isDemoEmail } from "./demo.ts";
+import { digest, hashPassword, issue, verifyPassword } from "./credentials.ts";
 import { parsePreferences, type Viewer } from "../commerce/preferences.ts";
 import type { AccountStore, Identity } from "./store.ts";
 
@@ -54,8 +55,15 @@ export async function requireUser(request: Request, store: AccountStore): Promis
   return response;
 }
 
+function publicViewer(viewer: Viewer & { id?: string }, token?: string) {
+  return {
+    name: viewer.name, profile: viewer.profile, viewKey: token && viewKey(token),
+    ...(viewer.id && isDemoAccount(viewer.id) && { publicDemo: true })
+  };
+}
+
 function signedIn(request: Request, viewer: Viewer, session: ReturnType<typeof issue>) {
-  return json({ user: { name: viewer.name, profile: viewer.profile, viewKey: viewKey(session.token) } }, 200,
+  return json({ user: publicViewer(viewer, session.token) }, 200,
     cookie(request, session.token, session.seconds));
 }
 
@@ -108,7 +116,7 @@ export async function handleAccount(request: Request, action: string, store: Acc
       if (!user) return json({ user: null }, 200, user === null && !request.headers.has("authorization")
         ? cookie(request, "", 0) : undefined);
       const token = request.headers.has("authorization") ? undefined : webToken(request);
-      return json({ user: { name: user.name, profile: user.profile, viewKey: token && viewKey(token) } });
+      return json({ user: publicViewer(user, token) });
     }
 
     if (action === "listTokens") {
@@ -158,7 +166,7 @@ export async function handleAccount(request: Request, action: string, store: Acc
       const profile = body && parsePreferences(body);
       if (!profile) return error(400, invalidProfile);
       await store.update(user.id, profile);
-      return json({ user: { name: user.name, profile, viewKey: viewKey(webToken(request)!) } });
+      return json({ user: publicViewer({ ...user, profile }, webToken(request)) });
     }
     if (action !== "signup" && action !== "login") return error(404, "Unknown action.");
     const fields = action === "signup" ? ["name", "email", "password", ...profileFields] : ["email", "password"];
@@ -173,6 +181,7 @@ export async function handleAccount(request: Request, action: string, store: Acc
     if (tooMany("account:" + email, 10) || tooMany("web", 100)) return error(429, retry);
     const session = issue("WEB");
     if (action === "signup") {
+      if (isDemoEmail(email)) return error(409, "This email is reserved for a demo account.");
       const profile = parsePreferences(body);
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (!profile) return error(400, invalidProfile);
@@ -184,9 +193,12 @@ export async function handleAccount(request: Request, action: string, store: Acc
       return signedIn(request, { name, profile }, session);
     }
     const user = await store.login(email);
-    const valid = await matchesPassword(password, user?.passwordHash);
-    if (!user || !valid) return error(401, "Incorrect email or password.");
-    await store.addSession(user.id, session.row);
+    const verified = await verifyPassword(password, user?.passwordHash);
+    if (!verified || !user?.passwordHash) return error(401, "Incorrect email or password.");
+    const upgrade = verified === "legacy" ? await hashPassword(password) : undefined;
+    if (!await store.finishLogin(user.id, user.passwordHash, session.row, upgrade)) {
+      return error(409, "Your account changed. Please sign in again.");
+    }
     return signedIn(request, user, session);
   } catch {
     return error(503, "Account service unavailable. Please retry.");

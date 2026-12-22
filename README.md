@@ -6,7 +6,8 @@ and estimated delivery time. Ordering and chat are planned.
 
 ## Run the application
 
-Use Node.js 24 LTS and npm. Prisma 7.10.1's compatibility check warns on
+Use Node.js 24 LTS (24.7.0 or later, tested on 24.24.0) and npm.
+The password code uses Node's built-in async Argon2id. Prisma 7.10.1 warns on
 Node 26. From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
@@ -52,6 +53,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm run test:data` | Check the rules and injected search handler against the official v1 files offline |
 | `npm run demo` | Run the synthetic cart example |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
+| `npm run db:seed:demo` | Preview the target for the two public test logins without any writes |
 | `npm run db:check` | Run a read-only check of each Neon connection |
 | `npm run db:seed` | Import the local v1 restaurants and dishes into development Neon |
 | `npm run db:verify` | Compare the stored catalogue to the local v1 files in a read-only transaction |
@@ -175,6 +177,41 @@ Origin. Serve the UI and API on the same origin.
 | POST /api/auth/tokens | Send `{"label":"My laptop"}` and receive the new token and its metadata once |
 | DELETE /api/auth/tokens | Send `{"id":"<token UUID>"}` to revoke one personal token |
 | POST /api/eval/token | Create a new evaluation user and return a one-hour bearer token |
+
+### Demo logins
+
+These two accounts use fictional details and intentionally public passwords.
+Anyone with a demo login can see that account's changes and revoke its
+personal tokens. Use a separate registration for private testing. Never
+enter real details or reuse either password elsewhere.
+
+| Name | Email | Public demo password | Initial preferences |
+| --- | --- | --- | --- |
+| Aarav | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, exclude peanut, ₹300 |
+| Meera | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, exclude dairy, ₹500 |
+
+Run the following after applying both schema migrations. It reads the
+connection settings and prints the endpoint ID and database without
+connecting to the database.
+
+```sh
+npm run db:seed:demo
+```
+
+Check the target against the Neon branch you intend to use. Run the
+command printed by the preview only when it matches. The form is
+`npm run db:seed:demo -- --target=ep-example/neondb`. The argument contains
+the endpoint ID and database name only. Do not paste a connection string.
+A first run creates two accounts. A repeat run reports zero created and
+preserves existing passwords, profile edits and sessions. A conflicting
+identity stops the whole transaction. Signup reserves both demo emails.
+There is no automatic demo seed during install, build or server startup.
+
+Sign in to each account in a separate browser profile. Check that the
+cities and filters differ. Changes in one account should leave the other
+unchanged. Existing users can sign in with their current password. Their
+first successful password login upgrades the stored scrypt hash. There
+is no password reset, new database migration or catalogue reload for this step.
 
 ### Personal tokens
 
@@ -341,8 +378,8 @@ does not run an AI agent, change a cart or place an order.
 - Pending — remaining commerce endpoints, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
-The unit tests exercise individual rules. No end-to-end scores or live test
-accounts are available yet. See [the design](ARCHITECTURE.md) for assumptions.
+The two demo accounts require an explicit seed on each target database.
+Public deployment and end-to-end agent scores are pending. See [the design](ARCHITECTURE.md) for assumptions.
 Keep local credentials in `.env` and raw data under `data/raw/`.
 
 ## AI usage log
@@ -391,3 +428,14 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   Reusing a revoked token returned HTTP 401. After sign-out in another tab,
   the original tab cleared its results and prompted for sign-in. Verification
   on a public deployment is pending.
+- 22 Dec 2026 — Codex added Argon2id for new registrations and a one-time
+  upgrade for successful scrypt logins. Two new tests failed before the
+  change. All 58 unit/API and 27 catalogue tests then passed, along with
+  typecheck, lint and build. On disposable PostgreSQL, the explicit seed
+  created both demo accounts, skipped both on a repeat run and refused
+  an email collision. Each account returned its own filtered results.
+- 22 Dec 2026 — Saksham ran all 85 tests, typecheck, lint and the production
+  build successfully on Windows. The first seed on the development branch
+  of Neon created two accounts. The second found both and created none.
+  He signed in to the accounts in separate normal and incognito windows.
+  Public deployment and live verification are pending.

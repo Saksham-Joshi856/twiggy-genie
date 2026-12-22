@@ -4,8 +4,9 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 22 Dec.** Phase 2.1B.1 passed the local checks
-against the Neon development branch. Phase 2.1B.2 is next for review.
+**Current checkpoint · 22 Dec.** Phase 2.1B.2 passed the local tests and
+both demo logins worked against development Neon. The next checkpoint
+is Phase 2.2 for profile reads, updates and delivery time limits.
 Public deployment and live verification are pending.
 A checked box means the acceptance check passed and the owner reviewed it.
 
@@ -17,10 +18,9 @@ A checked box means the acceptance check passed and the owner reviewed it.
   evaluation users, personal token creation and revocation, owner isolation
   and the search prompt after sign-out in a different tab. See the
   [review log](AI_LOG.md) for the automated and manual checks.
-- [ ] **1B. Passwords and demo accounts.** Current logins use scrypt. Decide
-  how to adopt the guide's Argon2id or bcrypt while keeping existing logins
-  valid. Create two isolated synthetic demo accounts through an explicit
-  seed and document the public demo logins. Never reuse real credentials.
+- [x] **1B. Passwords and demo accounts.** Automated tests covered the
+  scrypt upgrade and profile isolation. Saksham verified the repeat seed
+  and both demo logins on the development branch.
 - [ ] **2. Profile.** Verify six cities, address, four diets, seven allergen
   groups, default budget and maximum ETA via GET and PUT. Add a migration
   for missing fields. Apply saved defaults and limits in search and cart.

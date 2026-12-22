@@ -1,10 +1,17 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, scryptSync } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleAccount, authenticate, requireUser } from "../src/auth/handlers.ts";
 import { digest } from "../src/auth/credentials.ts";
 import type { AccountStore, Identity, Session, TokenInfo } from "../src/auth/store.ts";
 import { handleSearch } from "../src/app/api/search/handler.ts";
+
+// Reproduce the exact format written before the Argon2id change.
+function legacyHash(password: string) {
+  const salt = Buffer.alloc(16, 7);
+  const key = scryptSync(password, salt, 64, { N: 65536, r: 8, p: 2, maxmem: 96 * 1024 * 1024 });
+  return ["scrypt-v1", salt.toString("hex"), key.toString("hex")].join(":");
+}
 
 function memory() {
   const users = new Map<string, Identity & { email?: string; passwordHash?: string }>();
@@ -13,16 +20,20 @@ function memory() {
     async register(user, session) {
       if (users.has(user.email)) return false;
       users.set(user.email, { id: user.email, ...user });
-      await this.addSession(user.email, session);
+      sessions.set(session.tokenHash, { ...session, id: user.email });
       return true;
     },
     async evaluate(profile, session) {
       const id = String(users.size);
       users.set(id, { id, profile, name: "Evaluation" });
-      await this.addSession(id, session);
-    },
-    async addSession(id, session) {
       sessions.set(session.tokenHash, { ...session, id });
+    },
+    async finishLogin(id, verifiedHash, session, upgrade) {
+      const user = users.get(id);
+      if (user?.passwordHash !== verifiedHash) return false;
+      if (upgrade) user.passwordHash = upgrade;
+      sessions.set(session.tokenHash, { ...session, id });
+      return true;
     },
     async login(email) {
       const user = users.get(email);
@@ -76,7 +87,7 @@ test("signup stores a password hash and a session digest, logout revokes that se
   const raw = cookie.split("=")[1];
   assert.equal(sessions.has(raw), false);
   assert.ok(sessions.has(digest(raw)));
-  assert.match(users.get("tara@example.test")!.passwordHash!, /^scrypt-v1:/);
+  assert.match(users.get("tara@example.test")!.passwordHash!, /^\$argon2id\$/);
   assert.equal((await handleAccount(request(signup), "signup", store)).status, 409);
   assert.equal((await handleAccount(request({ ...credentials, password: "incorrect phrase" }), "login", store)).status, 401);
   const login = await handleAccount(request(credentials), "login", store);
@@ -264,4 +275,70 @@ test("required authentication rejects missing, expired, replaced and malformed c
   assert.equal((await handleAccount(request({ label: "stale" }, stale), "createToken", store)).status, 401);
   assert.equal((await handleAccount(request({}, stale), "logout", store)).status, 401);
   assert.ok(await authenticate(request({}, b), store));
+});
+
+test("new accounts use Argon2id and normal logins leave the stored hash alone", async () => {
+  const { store, users } = memory();
+  const email = "fresh@example.test";
+  const body = { ...signup, email };
+  assert.equal((await handleAccount(request(body), "signup", store)).status, 200);
+  const stored = users.get(email)!.passwordHash!;
+  assert.match(stored, /^\$argon2id\$v=19\$/);
+  const login = await handleAccount(request({ email, password: body.password }), "login", store);
+  assert.equal(login.status, 200);
+  assert.equal(users.get(email)!.passwordHash, stored);
+});
+
+test("a legacy password upgrades only after successful login and keeps the same owner", async () => {
+  const { store, users, sessions } = memory();
+  const email = "returning@example.test";
+  const account = { ...signup, email };
+  const first = await handleAccount(request(account), "signup", store);
+  const cookie = first.headers.get("set-cookie")!.split(";")[0];
+  const original = users.get(email)!;
+  const legacy = legacyHash(account.password);
+  original.passwordHash = legacy;
+  const login = (password: string) => handleAccount(request({ email, password }), "login", store);
+  const bad = await login("incorrect password");
+  assert.equal(bad.status, 401);
+  assert.equal(bad.headers.get("set-cookie"), null);
+  assert.equal(users.get(email)!.passwordHash, legacy);
+  assert.equal(sessions.size, 1);
+  const accepted = await login(account.password);
+  assert.equal(accepted.status, 200);
+  assert.doesNotMatch(await accepted.text(), /scrypt|argon2|password/i);
+  const upgraded = users.get(email)!.passwordHash!;
+  assert.match(upgraded, /^\$argon2id\$/);
+  assert.equal((await authenticate(request({}, { cookie }), store))?.id, original.id);
+  assert.equal((await login(account.password)).status, 200);
+  assert.equal(users.get(email)!.passwordHash, upgraded);
+  assert.equal(users.size, 1);
+});
+
+test("a password change during verification prevents a stale session and upgrade", async () => {
+  const { store, users, sessions } = memory();
+  const email = "race@example.test";
+  await handleAccount(request({ ...signup, email }), "signup", store);
+  const user = users.get(email)!;
+  const newer = user.passwordHash!;
+  user.passwordHash = legacyHash(signup.password);
+  const save = store.finishLogin;
+  store.finishLogin = async (...args) => {
+    user.passwordHash = newer;
+    return save(...args);
+  };
+  const res = await handleAccount(request({ email, password: signup.password }), "login", store);
+  assert.equal(res.status, 409);
+  assert.equal(res.headers.get("set-cookie"), null);
+  assert.equal(user.passwordHash, newer);
+  assert.equal(sessions.size, 1);
+});
+
+test("signup cannot claim a reserved demo email before seeding", async () => {
+  const { store, users, sessions } = memory();
+  for (const email of [" AARAV@twiggy.test ", "meera@twiggy.test"]) {
+    assert.equal((await handleAccount(request({ ...signup, email }), "signup", store)).status, 409);
+  }
+  assert.equal(users.size, 0);
+  assert.equal(sessions.size, 0);
 });
