@@ -1,0 +1,177 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { CartView } from "../commerce/cart";
+import { allergenLabels, dietLabels } from "../commerce/preferences";
+import { useAccount } from "./account";
+import { Icon } from "./symbols";
+import "./cart.css";
+
+export type SearchLimits = {
+  budgetRupees?: string;
+  budgetMode?: string;
+  maxMinutes?: number;
+  diet?: string;
+  allergens: string[];
+};
+
+type CartControls = {
+  count: number;
+  busy: boolean;
+  show: () => void;
+  add: (dishId: string, filters: SearchLimits) => void;
+};
+
+const CartContext = createContext<CartControls | null>(null);
+
+export function useCart() {
+  const controls = useContext(CartContext);
+  if (!controls) throw new Error("Missing cart provider");
+  return controls;
+}
+
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const money = (paise: number) => rupees.format(paise / 100);
+
+export function CartProvider({ children }: { children: ReactNode }) {
+  const { user } = useAccount();
+  // Discard old items, errors and in-flight reads on a profile or session change.
+  return <CartSession key={JSON.stringify([user?.viewKey, user?.profile])}>{children}</CartSession>;
+}
+
+function CartSession({ children }: { children: ReactNode }) {
+  const { user, open, expire } = useAccount();
+  const viewKey = user?.viewKey;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  const [cart, setCart] = useState<CartView>();
+  const [busy, setBusy] = useState(!!user);
+  const [error, setError] = useState("");
+
+  const request = useCallback((method = "GET", path = "", body?: object, version?: number) => {
+    if (!viewKey || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    fetch("/api/cart" + path, {
+      method, signal, cache: "no-store",
+      headers: {
+        "X-Twiggy-View": viewKey,
+        ...(body && { "Content-Type": "application/json" }),
+        ...(version !== undefined && { "If-Match": '"' + version + '"' })
+      },
+      body: body && JSON.stringify(body)
+    }).then(async response => {
+      if (signal.aborted) return;
+      if (response.status === 401) {
+        dialog.current?.close();
+        expire();
+        return;
+      }
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (!data.cart) throw new Error();
+      setCart(data.cart);
+      if (!response.ok) setError(data.error.reason);
+    }).catch(() => {
+      if (signal.aborted) return;
+      // A timed-out mutation may have committed. Read again before another edit.
+      setCart(undefined);
+      setError("We couldn’t verify your cart. Refresh it to check your items.");
+    }).finally(() => {
+      if (!signal.aborted) {
+        pending.current = null;
+        setBusy(false);
+      }
+    });
+  }, [viewKey, expire]);
+
+  useEffect(() => {
+    if (!viewKey) return;
+    request();
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [viewKey, request]);
+
+  // Initial loading is set when the session mounts. Only user actions restart it.
+  function interact(method = "GET", path = "", body?: object) {
+    if (pending.current) return;
+    setBusy(true);
+    setError("");
+    request(method, path, body, method === "GET" ? undefined : cart?.version);
+  }
+
+  function show() {
+    if (!user) return open();
+    dialog.current?.showModal();
+    interact();
+  }
+
+  function add(dishId: string, filters: SearchLimits) {
+    if (!user) return open();
+    if (!cart) return show();
+    dialog.current?.showModal();
+    interact("POST", "/items", { dishId, ...filters });
+  }
+
+  function edit(dishId: string, quantity?: number) {
+    if (!cart) return;
+    const path = "/items/" + dishId;
+    if (quantity === undefined) interact("DELETE", path);
+    else interact("PATCH", path, { quantity });
+  }
+
+  const close = () => dialog.current?.close();
+  const warning = error || cart?.problem?.reason;
+  return <CartContext.Provider value={{ count: cart?.itemCount ?? 0, busy, show, add }}>
+    {children}
+    <dialog className="cart-drawer" ref={dialog} aria-labelledby="cart-title">
+      <div className="cart-top">
+        <div><h2 id="cart-title">Your cart</h2><p>{cart?.restaurant?.name ?? user?.profile.city}</p></div>
+        <button type="button" aria-label="Close cart" onClick={close}>×</button>
+      </div>
+      {busy && <p role="status">Checking your cart…</p>}
+      {warning && <p role="alert">{warning}</p>}
+      {!cart && !busy && <button className="cart-link" onClick={() => interact()}>Refresh cart</button>}
+      {cart && !cart.items.length && !busy && <div className="cart-empty">
+        <Icon name="bowl" size={48} />
+        <h3>Your cart is empty</h3>
+        <p>Add a dish to see your total and delivery estimate.</p>
+      </div>}
+      {cart && cart.items.length > 0 && <>
+        <ul aria-label="Cart items" aria-busy={busy}>
+          {cart.items.map(line => <li key={line.dishId}>
+            <div className="cart-row"><strong>{line.name}</strong><b>{money(line.linePaise)}</b></div>
+            <small>{money(line.unitPaise)} each</small>
+            <div className="cart-row">
+              <div className="cart-quantity">
+                <button aria-label={"Decrease " + line.name} disabled={busy || line.quantity === 1}
+                  onClick={() => edit(line.dishId, line.quantity - 1)}>−</button>
+                <span>{line.quantity}</span>
+                <button aria-label={"Increase " + line.name} disabled={busy}
+                  onClick={() => edit(line.dishId, line.quantity + 1)}>+</button>
+              </div>
+              <button className="cart-link" disabled={busy} aria-label={"Remove " + line.name}
+                onClick={() => edit(line.dishId)}>Remove</button>
+            </div>
+          </li>)}
+        </ul>
+        <div className="cart-totals" aria-live="polite">
+          <div className="cart-row"><strong>Subtotal</strong><b>{money(cart.totalPaise)}</b></div>
+          <div className="cart-row"><span>Budget left</span><span>{money(cart.remainingPaise)}</span></div>
+          <div className="cart-row"><span>Estimated delivery</span>
+            <span>{cart.etaMinutes === null ? "Unavailable" : cart.etaMinutes + " min"}</span></div>
+        </div>
+        <p className="cart-limits">{dietLabels[cart.diet]} · Up to {money(cart.budgetPaise)}
+          {cart.maxMinutes !== null && " · " + cart.maxMinutes + " min max"}
+          {cart.allergens.length > 0 && <><br />Excluding {cart.allergens.map(tag => allergenLabels[tag]).join(", ")} tags</>}
+          <br />Extra search limits stay until the cart is empty.</p>
+        <button className="cart-link" disabled={busy}
+          onClick={() => interact("DELETE")}>Clear cart</button>
+      </>}
+      <button className="account-toggle cart-continue" onClick={close}>Continue browsing</button>
+    </dialog>
+  </CartContext.Provider>;
+}

@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SearchLimits } from "./cart";
 import { DishCards, type Match } from "./dish-cards";
 import { batchSize, dishResults } from "./dish-results";
 import { Icon } from "./symbols";
 
 import { useAccount } from "./account";
-import { allergenLabels as allergens, defaultDeliveryMinutes, destinations, type City } from "../commerce/preferences";
+import { allergenLabels as allergens, defaultDeliveryMinutes, destinations, toPaise, type City, type Preferences } from "../commerce/preferences";
 
-async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: string) {
+async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: string, profile?: Preferences) {
   const fields = new FormData(form);
   const response = await fetch("/api/search", {
     method: "POST", signal,
@@ -24,7 +25,19 @@ async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: stri
   if (response.status === 401) return null;
   const data = await response.json();
   if (!response.ok) return { error: data.error.message as string };
-  return { results: data.results as Match[] };
+  // Save the submitted filters with the results. Unsent form edits must not change an add.
+  const budget = String(fields.get("budgetRupees"));
+  const mode = String(fields.get("budgetMode"));
+  const maxMinutes = Number(fields.get("maxMinutes"));
+  const diet = String(fields.get("diet"));
+  const cap = (toPaise(budget) ?? 0) - (mode === "under" ? 1 : 0);
+  const filters: SearchLimits = {
+    ...(cap < (profile?.budgetPaise ?? Infinity) && { budgetRupees: budget, budgetMode: mode }),
+    ...(maxMinutes < (profile?.maxDeliveryMinutes ?? Infinity) && { maxMinutes }),
+    ...(diet !== profile?.diet && { diet }),
+    allergens: fields.getAll("allergens").map(String).filter(tag => !profile?.allergens.some(t => t === tag))
+  };
+  return { results: data.results as Match[], filters };
 }
 
 export function DishSearch() {
@@ -43,7 +56,7 @@ function SearchForm() {
   const deliveryLimit = profile?.maxDeliveryMinutes ?? (city === "Bengaluru" ? 30 : defaultDeliveryMinutes);
   const form = useRef<HTMLFormElement>(null);
   const active = useRef<AbortController | null>(null);
-  const [state, setState] = useState<{ results?: Match[]; error?: string }>({});
+  const [state, setState] = useState<{ results?: Match[]; filters?: SearchLimits; error?: string }>({});
   const [sort, setSort] = useState("eta");
   const [limit, setLimit] = useState(batchSize);
   const results = state.results && dishResults(state.results, sort, limit);
@@ -53,14 +66,14 @@ function SearchForm() {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    search(form.current!, controller.signal, user?.viewKey).then(result => {
+    search(form.current!, controller.signal, user?.viewKey, profile).then(result => {
       if (controller.signal.aborted) return;
       if (result === null) expire();
       else setState(result);
     }).catch(() => {
       if (!controller.signal.aborted) setState({ error: "Could not reach the catalogue. Please try again." });
     });
-  }, [user?.viewKey, expire]);
+  }, [user?.viewKey, profile, expire]);
 
   useEffect(() => {
     runSearch();
@@ -226,7 +239,7 @@ function SearchForm() {
         )}
         {results && results.rows.length > 0 && (
           <>
-            <DishCards matches={results.rows} />
+            {state.filters && <DishCards matches={results.rows} filters={state.filters} />}
             {results.remaining > 0 && (
               <button type="button" className="show-more" onClick={() => setLimit(n => n + batchSize)}>
                 Show more dishes <span>({results.remaining} left)</span>

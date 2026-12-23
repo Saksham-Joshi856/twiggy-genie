@@ -65,12 +65,52 @@ accounts use null because the token contract carries no time limit.
 `quoteCart` compares the slowest preparation time plus one trip against
 the smaller of the saved and requested limits. Either limit can stand
 alone. An equal ETA qualifies. Search calls this same function for each
-dish. Persisting a cart is a later step.
+dish. Cart edits quote the complete proposed draft.
+
+## Persistent cart
+
+```mermaid
+flowchart TD
+    UI["Dish cards and drawer"] --> API["Cart routes"]
+    API --> Auth{"Verified owner?"}
+    Auth -->|No| Reject["Reject request"]
+    Auth -->|Yes| Load["Read profile, cart and trusted menu rows"]
+    Load --> Plan["Check version and propose changes"]
+    Plan --> Quote{"Does the whole draft qualify?"}
+    Quote -->|No| Keep["Return reason and unchanged cart"]
+    Quote -->|Yes| Save["Save lines, limits and version together"]
+```
+
+`handleCart` validates input and resolves the owner. The server-only
+`runCart` service accepts that owner and an action. This keeps HTTP,
+future MCP tools and checkout from maintaining separate price rules.
+There is no owner, price or restaurant field in the write payload.
+
+Reads use a repeatable-read snapshot. Writes take a row lock on the
+owner's profile before loading the cart at read committed isolation.
+This row exists even for a first add, so two simultaneous requests
+cannot both start from an empty draft. Other users can edit independently.
+The trade-off is a short wait for a concurrent edit by the same owner.
+A version condition is checked after the lock. The UI refreshes on a
+conflict and leaves the decision to retry with the user.
+
+`planCart` builds a new draft in memory. The profile is always read again.
+The draft remembers extra constraints across page loads and quantity edits.
+Budget and time use the lower limit, diets use the more restrictive choice,
+and exclusions accumulate. A strict ₹300 cap is stored as 29,999 paise.
+These restrictions stay until the last line is removed. This conservative
+rule can require clearing a cart to relax an earlier request.
+
+Every nonempty proposal passes through `quoteCart`. Only a valid edit
+returns a write plan. The same transaction updates the version and the
+affected line, or deletes all lines on clear. Emptying retains the cart ID
+and version history. A later profile edit can make a stored line ineligible.
+A read reports that problem without silently removing items. Future preview
+and placement must recheck eligibility even when the version still matches.
 
 ## Runtime search
 
-The current application stops at catalogue search. It uses one Next.js App
-Router project in the existing repository.
+Search and cart routes share one Next.js App Router project.
 
 ```text
 GET / → src/app/page.tsx → DishSearch → POST /api/search
@@ -155,7 +195,7 @@ flowchart TD
 
 Use one Node app for the three components. The agent calls the same remote tools
 as an external client. Commerce loads prices, food tags and ownership from the
-database. Only IDs and requested quantities come from clients. Restaurant prose
+database. Clients supply dish IDs, quantities and optional request limits. Restaurant prose
 does not belong in a policy decision or an instruction to the agent.
 
 ## Database design prepared in Phase 1B.2
@@ -210,7 +250,7 @@ erDiagram
 | AccessToken | UUID `id` | Each token belongs to one user. The unique digest supports lookup. Kind, account type, expiry and revocation determine usability. Personal tokens carry a display label. |
 | Restaurant | Official text `id` | City, cuisine, coordinates, rating, hours, open flag and price band. No restaurant descriptions. |
 | Dish | Official text `id` | Belongs to one restaurant. Stores the structured food attributes, price, prep time and rating. Names may repeat. |
-| Cart | UUID `id` | Unique `userId` allows one reusable draft per user. Optional `restaurantId` and a version starting at zero. |
+| Cart | UUID `id` | Unique `userId` allows one reusable draft per user. Optional restaurant, version and extra request limits. |
 | CartItem | `cartId, dishId` | Both fields are foreign keys. Repeated selections change the positive quantity on one line. |
 | OrderPreview | UUID `id` | Unique confirmation token hash, user, cart, version, price, destination, approval counts, creation, expiry and consumption times. |
 | Order | UUID `id` | User, restaurant and unique preview reference, final total, address snapshot, ETA, status and event timestamps. |

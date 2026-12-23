@@ -67,7 +67,14 @@ function signedIn(request: Request, viewer: Viewer, session: ReturnType<typeof i
     cookie(request, session.token, session.seconds));
 }
 
-async function bodyOf(request: Request, allowed: string[]) {
+export function sameOrigin(request: Request) {
+  // Next may reconstruct the URL with the internal listener instead of the public Host.
+  const url = new URL(request.url);
+  const host = request.headers.get("host") ?? url.host;
+  return request.headers.get("origin") === url.protocol + "//" + host.toLowerCase();
+}
+
+export async function bodyOf(request: Request, allowed: string[]) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return null;
   if (Number(request.headers.get("content-length")) > 8192) return null;
   const raw = await request.text();
@@ -134,12 +141,7 @@ export async function handleAccount(request: Request, action: string, store: Acc
     }
 
     // Only our browser UI can mutate an account. Evaluation tokens cannot edit profiles.
-    // Next may reconstruct request.url with an internal listen address.
-    // Compare the browser Origin to the original HTTP Host, including its port.
-    const url = new URL(request.url);
-    const host = request.headers.get("host") ?? url.host;
-    if (request.headers.get("origin") !== url.protocol + "//" + host.toLowerCase() ||
-        request.headers.has("authorization")) return error(403, "Use the account page.");
+    if (!sameOrigin(request) || request.headers.has("authorization")) return error(403, "Use the account page.");
 
     if (action === "logout") {
       const token = webToken(request);

@@ -1,3 +1,5 @@
+import { handleCart } from "../src/app/api/cart/handler.ts";
+import { emptyCart, planCart, type CartService } from "../src/commerce/cart.ts";
 import { randomUUID, scryptSync } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -466,5 +468,50 @@ test("profile updates round-trip the six cities, four diets and seven allergen g
     const edit = { city, diet, allergens, deliveryAddress: city + " Gate", maxDeliveryMinutes: 30 };
     assert.equal((await saveProfile(store, owner, { ...edit, budget: 450 })).status, 200);
     assert.deepEqual(await (await readProfile(store, owner)).json(), { profile: { ...edit, budgetPaise: 45000 } });
+  }
+});
+
+test("cart writes require the right browser session, origin and exact input", async () => {
+  const { store, users } = memory();
+  const session = await browser(store, "cart@example.test");
+  const data = { dishId: "D2114" };
+  const neverRun: CartService = async () => { throw new Error("Unexpected cart access"); };
+  const call = (body: object, headers = {}) => handleCart(request(body, headers), store, neverRun);
+  assert.equal((await call(data)).status, 401);
+  assert.equal((await call(data, { ...session, origin: "https://foreign.test" })).status, 403);
+  assert.equal((await call(data, { ...session, "x-twiggy-view": "old" })).status, 401);
+  for (const extra of [{ userId: "other" }, { pricePaise: 1 }, { restaurantId: "R001" },
+    { dishId: "wrong" }, { quantity: null }, { quantity: 0 }, { quantity: 1.2 }]) {
+    assert.equal((await call({ ...data, ...extra }, session)).status, 400);
+  }
+  const result = await handleCart(request(data, { ...session, "If-Match": '"3"' }), store,
+    async (id, action, version) => {
+      assert.equal(id, "cart@example.test");
+      assert.equal(action.type, "add");
+      return planCart(users.get(id)!.profile, emptyCart(4), action, undefined, version);
+    });
+  assert.equal(result.status, 412);
+  assert.equal((await result.json()).error.code, "STALE_CART");
+  assert.match(result.headers.get("cache-control")!, /no-store/);
+});
+
+test("bearer cart reads use only the resolved owner and redact storage failures", async () => {
+  const { store, users } = memory();
+  const get = async () => {
+    const tokenResponse = await handleAccount(request(profile), "eval", store);
+    const { token } = await tokenResponse.json();
+    return new Request(origin + "/api/cart", { headers: { authorization: "Bearer " + token } });
+  };
+  for (const expected of ["0", "1"]) {
+    const req = await get();
+    const result = await handleCart(req, store, async (id, action) => {
+      assert.equal(id, expected);
+      return planCart(users.get(id)!.profile, emptyCart(), action);
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual(Object.keys(await result.json()), ["cart"]);
+    const failed = await handleCart(req, store, async () => { throw new Error("private connection detail"); });
+    assert.equal(failed.status, 503);
+    assert.doesNotMatch(await failed.text(), /private connection/);
   }
 });

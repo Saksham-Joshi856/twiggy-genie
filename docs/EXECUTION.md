@@ -4,10 +4,10 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 22 Dec.** Phase 2.1B.2 was pushed in `e72a713`.
-Phase 2.2 adds profile reads and delivery limits to search and cart quotes.
-Review the migration and verify the profile form on development Neon
-before marking this step complete. Persisted carts follow in Phase 2.3.
+**Current checkpoint · 23 Dec.** Phase 2.3 passed the Windows tests and
+the cart verification script against development Neon. Saksham confirmed
+that two browser sessions retained separate carts after refresh.
+Phase 2.4 starts with preview and placement after cart review.
 Public deployment and live verification are pending.
 A checked box means the acceptance check passed and the owner reviewed it.
 
@@ -22,11 +22,11 @@ A checked box means the acceptance check passed and the owner reviewed it.
 - [x] **1B. Passwords and demo accounts.** Automated tests covered the
   scrypt upgrade and profile isolation. Saksham verified the repeat seed
   and both demo logins on the development branch.
-- [ ] **2. Profile.** Verify six cities, address, four diets, seven allergen
+- [x] **2. Profile.** Verify six cities, address, four diets, seven allergen
   groups, default budget and maximum ETA via GET and PUT. Add a migration
   for missing fields. Apply saved defaults and limits in search and cart.
   Test a broader client request and cross-user reads and edits.
-- [ ] **3. Cart.** Persist read, add, edit quantity, remove and clear.
+- [x] **3. Cart.** Persist read, add, edit quantity, remove and clear.
   Quote the proposed cart before writing. Preserve the old cart on failure.
   Return total, ETA and structured errors with code, reason and dish ID
   when applicable. Check a mixed restaurant, closed restaurant, peanut

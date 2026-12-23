@@ -2,7 +2,7 @@
 
 Search the official Twiggy Genie v1 menu from a local Next.js application.
 Six-city search filters dishes by diet, declared allergens, budget, spice
-and estimated delivery time. Ordering and chat are planned.
+and estimated delivery time. Signed-in users can save a cart. Checkout and chat are planned.
 
 ## Run the application
 
@@ -11,7 +11,7 @@ The password code uses Node's built-in async Argon2id. Prisma 7.10.1 warns on
 Node 26. From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
-check that your development database has all three migrations applied.
+check that your development database has all four migrations applied.
 
 ```sh
 npm ci
@@ -111,15 +111,16 @@ that branch and the same database. Check the branch in Neon before running
 any writes. Matching hostnames alone cannot identify production. Inspect
 the target schema in Neon and run `npx prisma migrate status` to review
 pending migrations.
-For a fresh database expect three migrations, in order.
+For a fresh database expect four migrations, in order.
 
 1. `20261221124032_init_commerce`
 2. [`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql)
 3. [`20261222164000_profile_delivery_limit`](prisma/migrations/20261222164000_profile_delivery_limit/migration.sql)
+4. [`20261222180000_cart_limits`](prisma/migrations/20261222180000_cart_limits/migration.sql)
 
-On a branch already running the account and token changes, only the third
-migration should be pending. It adds a delivery time limit, sets 60 minutes
-for existing registered accounts and leaves evaluation profiles uncapped.
+On a branch with the profile delivery limit applied, only the fourth
+migration should be pending. It adds optional budget, time and diet limits
+and a default empty list of extra excluded allergens to each cart.
 
 Stop on unexpected objects or migrations. Prisma deploy applies **all**
 pending migrations. Stop the old app before migrating so it cannot write a
@@ -198,7 +199,7 @@ enter real details or reuse either password elsewhere.
 | Aarav | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, exclude peanut, ₹300 |
 | Meera | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, exclude dairy, ₹500 |
 
-Run the following after applying all three schema migrations. It reads the
+Run the following after applying all four schema migrations. It reads the
 connection settings and prints the endpoint ID and database without
 connecting to the database.
 
@@ -265,7 +266,7 @@ unless revoked. Signing out ends the current browser session only.
 The active list contains labels, IDs and dates. Creating and revoking
 tokens requires a signed-in browser and a matching Origin.
 
-Use `Authorization: Bearer <token>` for `POST /api/search`. Both personal
+Use `Authorization: Bearer <token>` for search and the cart routes. Both personal
 and evaluation tokens apply their owner's current profile. The remote
 `/mcp` endpoint is still pending.
 
@@ -314,6 +315,59 @@ outside the first batch. A new search starts at the first batch again.
 This is a display limit. The browser still receives the complete filtered
 response from `POST /api/search`. With a larger catalogue, server-side
 pagination could also reduce the amount transferred.
+
+## Shopping cart
+
+Sign in, search and choose **Add to cart**. Use the cart icon to reopen the
+drawer. Add the same dish again to increase its quantity, or use the quantity
+buttons. **Remove** drops one line. **Clear cart** removes every line and
+resets any extra search limits. A guest can browse and gets a sign-in prompt
+when trying to add. After signing in, choose the dish again.
+
+Each account has one draft. For a ₹450 Pune profile, a ₹272 serving leaves
+₹178. Requesting two servings would cost ₹544. The app explains the budget
+conflict and keeps the original serving. Changing restaurants also requires
+emptying the cart first. No order is placed in this step.
+
+### Cart API
+
+Use a signed-in browser session or a personal or evaluation bearer token.
+Cookie writes require a matching Origin. Send JSON for POST and PATCH.
+
+| Method and route | Effect |
+| --- | --- |
+| GET /api/cart | Read the current draft, including an empty one |
+| POST /api/cart/items | Add servings, e.g. `{"dishId":"D2114","quantity":1,"budgetRupees":"300","budgetMode":"under"}` in Bengaluru |
+| PATCH /api/cart/items/D2114 | Set the absolute quantity, e.g. `{"quantity":2}` |
+| DELETE /api/cart/items/D2114 | Remove the line |
+| DELETE /api/cart | Clear the draft |
+
+POST defaults to one serving. Optional `diet`, `allergens`, `maxMinutes`,
+`budgetRupees` and `budgetMode` can tighten the entire draft. A supplied
+budget defaults to `under`. Use `upTo` for an inclusive cap. Search sends
+the extra restrictions from the filters used to produce the selected card.
+Editing a form without searching leaves those results unchanged.
+
+Responses contain `cart` with a version, restaurant, lines, item count,
+total and remaining paise, effective limits and estimated minutes. A draft
+that no longer fits the latest profile has a `problem` and no eligible ETA.
+Remove the conflicting items or clear the draft. Writes can include
+`If-Match: "2"` for version 2. The browser sends this on every edit.
+
+Malformed input returns 400, missing credentials 401, foreign cookie
+writes 403 and missing dishes 404. Policy conflicts return 409 and stale
+versions return 412. Both include the unchanged cart and `error` with
+`code`, `reason` and the dish ID when relevant. After a network failure
+refresh the cart before retrying an add.
+
+### Check against a local development server
+
+Confirm the app points to a disposable or development database with the
+four migrations and v1 catalogue. With Next running on port 3001, run
+`node scripts/verify-cart.ts 3001` in a second terminal. This creates two
+fresh evaluation users and leaves them in that database. The script checks
+unsafe dishes, ETA, parallel adds, isolation, stale changes, edits, clear
+and persistence. It prints no credentials and places no orders.
 
 ## Search API
 
@@ -436,6 +490,7 @@ does not run an AI agent, change a cart or place an order.
 - Development Neon — ten commerce tables, a repeatable v1 catalogue import
   and read-only verification against the original files.
 - Implemented — registration, sign-in, profile reads and edits, saved delivery limits, sign-out, personal tokens and evaluation tokens.
+- Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Pending — remaining commerce endpoints, MCP tools, chat, confirmation enforcement,
   tracking, deployment and evaluation against the supplied intents.
 
@@ -517,3 +572,13 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   60, 25 and 20 minutes. Expanding and sorting made no extra search request.
   The checks included phone widths of 320 and 390 px, reset, sign-out,
   one match and no matches. Windows and live UI verification remain pending.
+- 22 Dec 2026 — Codex implemented the cart API, the drawer and the local
+  verification script. The 77 unit/API and 27 catalogue checks passed,
+  along with lint, typecheck and the production build.
+  Disposable PostgreSQL and Chromium checks covered concurrent adds, owner
+  isolation, rollback, reload and phone layouts.
+- 23 Dec 2026 — Saksham applied the fourth migration to development Neon.
+  On Windows, all 104 tests, lint, typecheck and the build passed. He ran
+  the cart verification script against the local app and confirmed that
+  two signed-in accounts kept separate carts after reload. Public deployment
+  and live verification are pending.

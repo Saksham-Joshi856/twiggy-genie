@@ -216,6 +216,66 @@ tests from personal review. Never record credentials or real user data.
 | `README.md` | Document the browsing behavior and verification |
 | `docs/AI_LOG.md` | Record the participant's observations and local checks |
 
+## 22 December · Phase 2.3 · Shopping cart
+
+- Saksham pushed the profile and search changes as `d1c3a30`. He requested
+  a persistent cart as the next step.
+- Codex connected the drawer to authenticated cart operations. The existing
+  draft stored quantities but lost request limits. Four new columns keep
+  the stricter request in force when the cart is reopened. A lint check
+  caught redundant state updates on mount. The drawer now starts with a
+  loading state and handles the initial read through fetch callbacks.
+- The local run passed 77 unit/API tests and 27 catalogue checks. Prisma
+  validated the schema and generated the client. Lint, typecheck and the
+  production build passed after the loading fix. Applying all four migrations
+  twice to disposable PostgreSQL left no pending changes. A development
+  request without credentials returned 401.
+- The production server used the official menu in a separate local database.
+  Parallel requests added two D2114 servings in one line at ₹544 and 20 min.
+  A second user's cart stayed empty. A stale clear, an over-budget edit,
+  mixed restaurants, a closed shop, meat, peanut and a tight ETA were rejected.
+  Chromium checked the ₹450 Pune profile, persistence after reload, quantity
+  rejection, removal, submitted filters, clear, guest sign-in and narrow layouts.
+- 23 December — Saksham reported P1001 during migration. Codex suggested
+  checking connectivity and increasing the direct connection timeout.
+  The retry succeeded. Prisma reported four migrations up to date. Both
+  connections passed and the catalogue matched all 120 restaurants and
+  3,000 dishes. The exact cause of the initial error remains unconfirmed.
+- On Windows, Saksham ran 77 unit/API tests, 27 data checks, typecheck,
+  lint and the production build successfully. All four groups in
+  `node scripts/verify-cart.ts 3001` passed against development Neon.
+  He verified that Dal Makhani survived a reload and that two accounts
+  kept independent carts after refresh. Codex updated the verification
+  notes from his results. Public deployment and live checks remain pending.
+- Proposed commit — “Save each user's cart and check the total on every edit”.
+
+| File | Purpose |
+| --- | --- |
+| `prisma/schema.prisma` | Model the optional cart limits and extra exclusions |
+| `prisma/migrations/20261222180000_cart_limits/migration.sql` | Add the fields and database checks without changing existing lines |
+| `src/commerce/cart.ts` | Validate constraints, reprice the draft and propose safe changes |
+| `src/lib/cart.ts` | Serialize owner writes and persist a valid change atomically |
+| `src/lib/accounts.ts` | Share the profile selection and validation with the transaction |
+| `src/auth/handlers.ts` | Share JSON field and Origin checks across routes |
+| `src/app/api/cart/handler.ts` | Authenticate, parse requests and map cart errors to HTTP |
+| `src/app/api/cart/route.ts` | Read or clear the current cart |
+| `src/app/api/cart/items/route.ts` | Add servings |
+| `src/app/api/cart/items/[dishId]/route.ts` | Replace a quantity or remove a dish |
+| `src/app/page.tsx` | Share the cart across navigation and results |
+| `src/app/site-header.tsx` | Open the drawer and show the number of servings |
+| `src/app/symbols.tsx` | Draw the cart icon |
+| `src/app/dish-search.tsx` | Retain the submitted filters alongside results |
+| `src/app/dish-cards.tsx` | Add a selected result using those filters |
+| `src/app/cart.tsx` | Manage the drawer, request state, versions and account switches |
+| `src/app/cart.css` | Style controls and the mobile drawer |
+| `test/cart.test.ts` | Verify edit semantics, rejection, recalculation and exact price bounds |
+| `test/account.test.ts` | Check authenticated routes, invalid fields, origin and failure handling |
+| `scripts/verify-cart.ts` | Run local HTTP checks with two fresh evaluation users |
+| `README.md` | Explain migration order, API calls and local verification |
+| `ARCHITECTURE.md` | Document row locking, draft limits and invalidation |
+| `docs/EXECUTION.md` | Record the current review checkpoint |
+| `docs/AI_LOG.md` | Record local checks and Saksham's Windows and Neon results |
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

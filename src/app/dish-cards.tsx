@@ -1,3 +1,4 @@
+import { useCart, type SearchLimits } from "./cart";
 import type { Food } from "../commerce/food";
 import type { findDishes } from "../commerce/search";
 import { Icon } from "./symbols";
@@ -14,7 +15,8 @@ function illustration(dish: string, variant: number) {
 
 const labels = { veg: "Veg", egg: "Egg", meat: "Non-veg", unknown: "Unknown" };
 
-export function DishCards({ matches }: { matches: Match[] }) {
+export function DishCards({ matches, filters }: { matches: Match[]; filters: SearchLimits }) {
+  const { busy, add } = useCart();
   const price = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
   return (
     <ul className="cards grid gap-5">
@@ -37,6 +39,9 @@ export function DishCards({ matches }: { matches: Match[] }) {
                 <strong>{price.format(row.totalPaise / 100)}</strong>
                 <span className="heat"><Icon name="pepper" size={16} />{row.spiceLevel}/5 spice</span>
               </div>
+              <button type="button" className="cart-add" disabled={busy}
+                aria-label={"Add " + row.dish + " from " + row.restaurant + " to cart"}
+                onClick={() => add(row.dishId, filters)}><span aria-hidden="true">+</span> Add to cart</button>
             </div>
           </li>
         );

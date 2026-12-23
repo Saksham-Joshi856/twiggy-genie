@@ -142,8 +142,14 @@ model Cart {
   restaurantId String?
   restaurant   Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   version      Int         @default(0)
-  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  maxPaise          Int?
+  maxMinutes        Int?
+  requestedDiet     Diet?
+  excludedAllergens Allergen[] @default([])
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   items    CartItem[]
   previews OrderPreview[]

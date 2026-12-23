@@ -9,14 +9,14 @@ function activePersonal(userId: string) {
   return { userId, kind: "PERSONAL" as const, revokedAt: null, expiresAt: { gt: new Date() } };
 }
 
-const publicFields = {
+export const publicFields = {
   id: true, name: true, accountType: true,
   profile: { select: {
     city: true, deliveryAddress: true, diet: true, allergens: true, budgetPaise: true, maxDeliveryMinutes: true
   } }
 } as const;
 
-function identity(row: {
+export function identity(row: {
   id: string; name: string; accountType: "REGISTERED" | "EVALUATION";
   profile: (Omit<Preferences, "city" | "deliveryAddress"> & { city: string; deliveryAddress: string | null }) | null;
 }) {
