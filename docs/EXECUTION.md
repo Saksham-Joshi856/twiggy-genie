@@ -4,10 +4,9 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 23 Dec.** Phase 2.3 passed the Windows tests and
-the cart verification script against development Neon. Saksham confirmed
-that two browser sessions retained separate carts after refresh.
-Phase 2.4 starts with preview and placement after cart review.
+**Current checkpoint · 23 Dec.** Phase 2.4 passed the Windows tests and
+checkout checks on development Neon. Saksham verified both approval paths
+and checked the stored orders. Phase 2.5 covers tracking and cancellation.
 Public deployment and live verification are pending.
 A checked box means the acceptance check passed and the owner reviewed it.
 
@@ -31,7 +30,7 @@ A checked box means the acceptance check passed and the owner reviewed it.
   Return total, ETA and structured errors with code, reason and dish ID
   when applicable. Check a mixed restaurant, closed restaurant, peanut
   allergy, denied diet, ETA, and ₹299.99 under versus up to ₹299.99.
-- [ ] **4. Preview and place.** Freeze items, totals, ETA and destination.
+- [x] **4. Preview and place.** Freeze items, totals, ETA and destination.
   Bind a single-use confirmation ID to owner and cart version for 10 minutes.
   Enforce explicit approval and a second approval above ₹2,000. Recheck
   current safety and availability. Scope idempotency keys to the customer.

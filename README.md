@@ -2,7 +2,7 @@
 
 Search the official Twiggy Genie v1 menu from a local Next.js application.
 Six-city search filters dishes by diet, declared allergens, budget, spice
-and estimated delivery time. Signed-in users can save a cart. Checkout and chat are planned.
+and estimated delivery time. Signed-in users can save a cart and place a simulated order.
 
 ## Run the application
 
@@ -11,7 +11,7 @@ The password code uses Node's built-in async Argon2id. Prisma 7.10.1 warns on
 Node 26. From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
-check that your development database has all four migrations applied.
+check that your development database has all five migrations applied.
 
 ```sh
 npm ci
@@ -111,16 +111,17 @@ that branch and the same database. Check the branch in Neon before running
 any writes. Matching hostnames alone cannot identify production. Inspect
 the target schema in Neon and run `npx prisma migrate status` to review
 pending migrations.
-For a fresh database expect four migrations, in order.
+For a fresh database expect five migrations, in order.
 
 1. `20261221124032_init_commerce`
 2. [`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql)
 3. [`20261222164000_profile_delivery_limit`](prisma/migrations/20261222164000_profile_delivery_limit/migration.sql)
 4. [`20261222180000_cart_limits`](prisma/migrations/20261222180000_cart_limits/migration.sql)
+5. [`20261223080000_checkout`](prisma/migrations/20261223080000_checkout/migration.sql)
 
-On a branch with the profile delivery limit applied, only the fourth
-migration should be pending. It adds optional budget, time and diet limits
-and a default empty list of extra excluded allergens to each cart.
+On a branch with cart limits applied, only the fifth migration should be
+pending. It adds preview snapshots, an owner-scoped retry key digest and
+a second approval ID. It leaves existing carts and orders intact.
 
 Stop on unexpected objects or migrations. Prisma deploy applies **all**
 pending migrations. Stop the old app before migrating so it cannot write a
@@ -199,7 +200,7 @@ enter real details or reuse either password elsewhere.
 | Aarav | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, exclude peanut, ₹300 |
 | Meera | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, exclude dairy, ₹500 |
 
-Run the following after applying all four schema migrations. It reads the
+Run the following after applying all five schema migrations. It reads the
 connection settings and prints the endpoint ID and database without
 connecting to the database.
 
@@ -363,11 +364,76 @@ refresh the cart before retrying an add.
 ### Check against a local development server
 
 Confirm the app points to a disposable or development database with the
-four migrations and v1 catalogue. With Next running on port 3001, run
+five migrations and v1 catalogue. With Next running on port 3001, run
 `node scripts/verify-cart.ts 3001` in a second terminal. This creates two
 fresh evaluation users and leaves them in that database. The script checks
 unsafe dishes, ETA, parallel adds, isolation, stale changes, edits, clear
 and persistence. It prints no credentials and places no orders.
+
+## Review and place a demo order
+
+Sign in, add a dish and open **Review order**. Check the restaurant,
+servings, total, delivery address and ETA. **Back to cart** leaves the
+order unplaced. **Place order** creates a simulated order. There is no
+payment, dispatch or real delivery.
+
+For a total above ₹2,000 the first button says **Approve total · 1 of 2**.
+The cart stays intact. Check the total and address again, tick the box and
+choose **Place order**. Exactly ₹2,000 needs one approval. A large order
+still needs to fit the saved budget and any stricter request.
+
+### Checkout API
+
+POST JSON using the browser session and matching Origin, or a bearer token.
+The authenticated account supplies the owner. Never include a user ID or
+price in the request. Keep tokens, confirmation IDs and addresses out of logs.
+
+1. Send `{}` to `POST /api/orders/preview` or include the last seen
+   `cartVersion`. A successful response has `state: "preview"` and a
+   `preview` containing the itemized quote, destination, confirmation ID,
+   approval count and expiry. The preview lasts ten minutes.
+2. Display the summary and wait for approval. Send the following fields
+   to `POST /api/orders/place` only after a yes. Generate one random
+   idempotency key per preview, e.g. with `crypto.randomUUID()`.
+
+```json
+{
+  "confirmationId": "<value returned in preview.confirmationId>",
+  "idempotencyKey": "<unique key for this preview>",
+  "approved": true
+}
+```
+
+A 202 with `state: "confirm_again"` requires a second explicit approval.
+Show the amount again. After the next yes, resend the original body with
+the returned `secondApprovalId` added. Repeating the first request only
+recovers the prompt while approval is pending.
+
+A 200 with `state: "placed"` includes `order` and `replayed`. A retry with
+the identical final request returns the existing receipt, even if the
+customer has since started a new cart. No new order is created. A lost
+response can be retried with **Retry same approval** while the drawer is
+open. The browser holds the preview and key in memory until dismissal
+or reload. A new checkout after a reload requires a fresh review.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Missing approval or invalid request fields |
+| 401 / 403 | Invalid session or disallowed browser origin |
+| 404 | Unknown confirmation ID for this account |
+| 409 | Cart, safety, approval stage or key conflict. Check the returned error code |
+| 410 | Unused preview expired. Request a fresh one |
+| 503 | Result uncertain. Retry the same request with its original key |
+
+### Local checkout test
+
+With the five migrations and official catalogue in a development database,
+start the app on port 3001 and run `node scripts/verify-checkout.ts 3001`
+in another terminal. Each successful run creates two evaluation accounts
+and two simulated orders in that database. It checks missing approval,
+owner isolation, stale carts, simultaneous retries, key conflicts and a
+₹2,176 order that needs two approvals. It leaves a fresh dish in one
+evaluation cart to prove a repeated checkout cannot erase a later cart.
 
 ## Search API
 
@@ -491,7 +557,8 @@ does not run an AI agent, change a cart or place an order.
   and read-only verification against the original files.
 - Implemented — registration, sign-in, profile reads and edits, saved delivery limits, sign-out, personal tokens and evaluation tokens.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
-- Pending — remaining commerce endpoints, MCP tools, chat, confirmation enforcement,
+- Checkout — itemized previews, approval checks, retry protection and simulated orders in `PLACED`.
+- Pending — restaurant and menu endpoints, MCP tools, chat, cancellation,
   tracking, deployment and evaluation against the supplied intents.
 
 The two demo accounts require an explicit seed on each target database.
@@ -582,3 +649,14 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   the cart verification script against the local app and confirmed that
   two signed-in accounts kept separate carts after reload. Public deployment
   and live verification are pending.
+- 23 Dec 2026 — Codex added order review, single-use confirmations and
+  retry protection. All 86 unit/API and 27 data checks passed locally
+  along with lint, typecheck and build. With disposable PostgreSQL, the
+  running app rejected stale terms and expired approvals. Chromium verified
+  the second approval and recovery from a lost response.
+- 23 Dec 2026 — Saksham applied the fifth migration on development Neon.
+  On Windows all 113 tests, typecheck, lint, the build and the checkout
+  script passed. He placed two simulated orders in the browser. The ₹272
+  order recorded one approval and the ₹2,176 order recorded two. Both
+  previews were consumed. No preview ID appeared on multiple orders.
+  Public deployment and verification are pending.

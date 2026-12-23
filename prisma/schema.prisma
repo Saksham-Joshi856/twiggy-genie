@@ -171,6 +171,9 @@ model CartItem {
 model OrderPreview {
   id                     String    @id @default(uuid()) @db.Uuid
   confirmationTokenHash  String    @unique
+  snapshot               Json?
+  idempotencyKeyHash     String?
+  secondApprovalId       String?   @db.Uuid
   userId                 String    @db.Uuid
   user                   User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   cartId                 String    @db.Uuid
@@ -189,6 +192,7 @@ model OrderPreview {
   order                  Order?
 
   @@unique([id, userId])
+  @@unique([userId, idempotencyKeyHash])
   @@index([cartId, cartVersion])
   @@index([userId, expiresAt])
 }

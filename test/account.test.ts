@@ -1,3 +1,5 @@
+import { handleCheckout } from "../src/app/api/orders/handler.ts";
+import { failure, type CheckoutService } from "../src/commerce/checkout.ts";
 import { handleCart } from "../src/app/api/cart/handler.ts";
 import { emptyCart, planCart, type CartService } from "../src/commerce/cart.ts";
 import { randomUUID, scryptSync } from "node:crypto";
@@ -514,4 +516,46 @@ test("bearer cart reads use only the resolved owner and redact storage failures"
     assert.equal(failed.status, 503);
     assert.doesNotMatch(await failed.text(), /private connection/);
   }
+});
+
+test("checkout requires authentication and same-origin browser writes", async () => {
+  const { store } = memory();
+  const session = await browser(store, "order@example.test");
+  const run: CheckoutService = async () => { throw new Error("Should not reach storage"); };
+  const preview = (headers: Record<string, string>) => handleCheckout(request({}, headers), "preview", store, run);
+  assert.equal((await preview({})).status, 401);
+  assert.equal((await preview({ ...session, "x-twiggy-view": "wrong" })).status, 401);
+  assert.equal((await preview({ ...session, origin: "https://other.test" })).status, 403);
+  for (const fields of [{ userId: "other" }, { totalPaise: 0 }, { cartVersion: -1 }, { cartVersion: "2" }]) {
+    assert.equal((await handleCheckout(request(fields, session), "preview", store, run)).status, 400);
+  }
+});
+
+test("placement rejects missing consent, malformed credentials and spoofed order fields", async () => {
+  const { store } = memory();
+  const session = await browser(store, "place@example.test");
+  const data = { confirmationId: "ord_" + "a".repeat(43), approved: true, idempotencyKey: randomUUID() };
+  const run: CheckoutService = async () => { throw new Error("Private database details"); };
+  for (const edit of [{ approved: false }, { approved: undefined }, { approved: "yes" },
+    { idempotencyKey: undefined }, { confirmationId: undefined }, { confirmationId: "abc" },
+    { secondApprovalId: "skip" }, { confirmationsCompleted: 2 }, { price: 1 }, { userId: "someone" }]) {
+    const response = await handleCheckout(request({ ...data, ...edit }, session), "place", store, run);
+    assert.equal(response.status, 400);
+  }
+  const response = await handleCheckout(request(data, session), "place", store, run);
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /Private database/);
+});
+
+test("checkout passes only the resolved bearer owner and returns private responses", async () => {
+  const { store } = memory();
+  const { token } = await (await handleAccount(request(profile), "eval", store)).json();
+  const headers = { authorization: "Bearer " + token };
+  const res = await handleCheckout(request({ cartVersion: 4 }, headers), "preview", store, async (id, action) => {
+    assert.equal(id, "0");
+    assert.deepEqual(action, { type: "preview", cartVersion: 4 });
+    return failure("STALE_PREVIEW", "Review the new cart.");
+  });
+  assert.equal(res.status, 409);
+  assert.match(res.headers.get("cache-control")!, /no-store/);
 });

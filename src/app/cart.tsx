@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { CartView } from "../commerce/cart";
 import { allergenLabels, dietLabels } from "../commerce/preferences";
 import { useAccount } from "./account";
+import { Checkout } from "./checkout";
 import { Icon } from "./symbols";
 import "./cart.css";
 
@@ -44,6 +45,7 @@ function CartSession({ children }: { children: ReactNode }) {
   const viewKey = user?.viewKey;
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
+  const [review, setReview] = useState<number>();
   const [cart, setCart] = useState<CartView>();
   const [busy, setBusy] = useState(!!user);
   const [error, setError] = useState("");
@@ -123,55 +125,74 @@ function CartSession({ children }: { children: ReactNode }) {
     else interact("PATCH", path, { quantity });
   }
 
-  const close = () => dialog.current?.close();
+  function close() {
+    setReview(undefined);
+    dialog.current?.close();
+  }
+
+  function refreshCart() {
+    setCart(undefined);
+    interact();
+  }
   const warning = error || cart?.problem?.reason;
   return <CartContext.Provider value={{ count: cart?.itemCount ?? 0, busy, show, add }}>
     {children}
-    <dialog className="cart-drawer" ref={dialog} aria-labelledby="cart-title">
-      <div className="cart-top">
-        <div><h2 id="cart-title">Your cart</h2><p>{cart?.restaurant?.name ?? user?.profile.city}</p></div>
-        <button type="button" aria-label="Close cart" onClick={close}>×</button>
-      </div>
-      {busy && <p role="status">Checking your cart…</p>}
-      {warning && <p role="alert">{warning}</p>}
-      {!cart && !busy && <button className="cart-link" onClick={() => interact()}>Refresh cart</button>}
-      {cart && !cart.items.length && !busy && <div className="cart-empty">
-        <Icon name="bowl" size={48} />
-        <h3>Your cart is empty</h3>
-        <p>Add a dish to see your total and delivery estimate.</p>
-      </div>}
-      {cart && cart.items.length > 0 && <>
-        <ul aria-label="Cart items" aria-busy={busy}>
-          {cart.items.map(line => <li key={line.dishId}>
-            <div className="cart-row"><strong>{line.name}</strong><b>{money(line.linePaise)}</b></div>
-            <small>{money(line.unitPaise)} each</small>
-            <div className="cart-row">
-              <div className="cart-quantity">
-                <button aria-label={"Decrease " + line.name} disabled={busy || line.quantity === 1}
-                  onClick={() => edit(line.dishId, line.quantity - 1)}>−</button>
-                <span>{line.quantity}</span>
-                <button aria-label={"Increase " + line.name} disabled={busy}
-                  onClick={() => edit(line.dishId, line.quantity + 1)}>+</button>
-              </div>
-              <button className="cart-link" disabled={busy} aria-label={"Remove " + line.name}
-                onClick={() => edit(line.dishId)}>Remove</button>
-            </div>
-          </li>)}
-        </ul>
-        <div className="cart-totals" aria-live="polite">
-          <div className="cart-row"><strong>Subtotal</strong><b>{money(cart.totalPaise)}</b></div>
-          <div className="cart-row"><span>Budget left</span><span>{money(cart.remainingPaise)}</span></div>
-          <div className="cart-row"><span>Estimated delivery</span>
-            <span>{cart.etaMinutes === null ? "Unavailable" : cart.etaMinutes + " min"}</span></div>
+    <dialog className="cart-drawer" ref={dialog} aria-labelledby="cart-title"
+      onCancel={event => {
+        if (review === undefined) return;
+        event.preventDefault();
+        if (!event.currentTarget.querySelector('[aria-busy="true"]')) close();
+      }}>
+      {review !== undefined && viewKey ? <Checkout viewKey={viewKey} version={review}
+        back={() => { setReview(undefined); refreshCart(); }}
+        close={close} placed={refreshCart} /> : <>
+        <div className="cart-top">
+          <div><h2 id="cart-title">Your cart</h2><p>{cart?.restaurant?.name ?? user?.profile.city}</p></div>
+          <button type="button" aria-label="Close cart" onClick={close}>×</button>
         </div>
-        <p className="cart-limits">{dietLabels[cart.diet]} · Up to {money(cart.budgetPaise)}
-          {cart.maxMinutes !== null && " · " + cart.maxMinutes + " min max"}
-          {cart.allergens.length > 0 && <><br />Excluding {cart.allergens.map(tag => allergenLabels[tag]).join(", ")} tags</>}
-          <br />Extra search limits stay until the cart is empty.</p>
-        <button className="cart-link" disabled={busy}
-          onClick={() => interact("DELETE")}>Clear cart</button>
+        {busy && <p role="status">Checking your cart…</p>}
+        {warning && <p role="alert">{warning}</p>}
+        {!cart && !busy && <button className="cart-link" onClick={() => interact()}>Refresh cart</button>}
+        {cart && !cart.items.length && !busy && <div className="cart-empty">
+          <Icon name="bowl" size={48} />
+          <h3>Your cart is empty</h3>
+          <p>Add a dish to see your total and delivery estimate.</p>
+        </div>}
+        {cart && cart.items.length > 0 && <>
+          <ul aria-label="Cart items" aria-busy={busy}>
+            {cart.items.map(line => <li key={line.dishId}>
+              <div className="cart-row"><strong>{line.name}</strong><b>{money(line.linePaise)}</b></div>
+              <small>{money(line.unitPaise)} each</small>
+              <div className="cart-row">
+                <div className="cart-quantity">
+                  <button aria-label={"Decrease " + line.name} disabled={busy || line.quantity === 1}
+                    onClick={() => edit(line.dishId, line.quantity - 1)}>−</button>
+                  <span>{line.quantity}</span>
+                  <button aria-label={"Increase " + line.name} disabled={busy}
+                    onClick={() => edit(line.dishId, line.quantity + 1)}>+</button>
+                </div>
+                <button className="cart-link" disabled={busy} aria-label={"Remove " + line.name}
+                  onClick={() => edit(line.dishId)}>Remove</button>
+              </div>
+            </li>)}
+          </ul>
+          <div className="cart-totals" aria-live="polite">
+            <div className="cart-row"><strong>Subtotal</strong><b>{money(cart.totalPaise)}</b></div>
+            <div className="cart-row"><span>Budget left</span><span>{money(cart.remainingPaise)}</span></div>
+            <div className="cart-row"><span>Estimated delivery</span>
+              <span>{cart.etaMinutes === null ? "Unavailable" : cart.etaMinutes + " min"}</span></div>
+          </div>
+          <p className="cart-limits">{dietLabels[cart.diet]} · Up to {money(cart.budgetPaise)}
+            {cart.maxMinutes !== null && " · " + cart.maxMinutes + " min max"}
+            {cart.allergens.length > 0 && <><br />Excluding {cart.allergens.map(tag => allergenLabels[tag]).join(", ")} tags</>}
+            <br />Extra search limits stay until the cart is empty.</p>
+          <button className="account-toggle cart-continue" disabled={busy || !!cart.problem}
+            onClick={() => setReview(cart.version)}>Review order</button>
+          <button className="cart-link" disabled={busy}
+            onClick={() => interact("DELETE")}>Clear cart</button>
+        </>}
+        <button className="cart-link cart-browse" onClick={close}>Continue browsing</button>
       </>}
-      <button className="account-toggle cart-continue" onClick={close}>Continue browsing</button>
     </dialog>
   </CartContext.Provider>;
 }

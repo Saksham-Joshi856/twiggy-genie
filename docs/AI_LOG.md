@@ -276,6 +276,58 @@ tests from personal review. Never record credentials or real user data.
 | `docs/EXECUTION.md` | Record the current review checkpoint |
 | `docs/AI_LOG.md` | Record local checks and Saksham's Windows and Neon results |
 
+## 23 December · Phase 2.4 · Review and place an order
+
+- Saksham pushed the cart as `602a54b` and requested checkout. Codex
+  compared the baseline with the 24 files changed in that GitHub commit.
+  The existing preview held a total but lacked frozen lines, ETA and a
+  retry key. The additive migration keeps these details on the preview.
+- Codex added the server transaction, browser flow and tests. The first
+  build exposed a missing closing brace in the cart drawer. The corrected
+  version passed lint, typecheck, build, 86 unit/API tests and 27 data checks.
+  Both development checkout routes returned 401 without credentials.
+- In disposable PostgreSQL, all five migrations applied and a second
+  deployment found none pending. The production server passed the checkout
+  script. Changing the delivery address, price, declared allergens or open
+  flag blocked placement. An expired preview failed. A forced order-line
+  failure rolled back the transaction and the original approval could retry.
+- Chromium covered backing out of a preview, a lost response after placement,
+  retrying without a duplicate, and requiring a separate second approval for
+  ₹2,176 at phone widths. No real food or payment was involved.
+- Saksham applied migration five on development Neon, regenerated Prisma
+  Client and verified both connections and the 3,000-dish catalogue. All
+  86 unit/API tests and 27 catalogue checks passed on Windows along with
+  typecheck, lint, build and all three groups in `scripts/verify-checkout.ts`.
+- Saksham tested both checkout paths in the browser. His SQL results showed
+  two Pune orders in `PLACED`, each with a 15-minute ETA. The ₹272 order had
+  one of one approvals and the ₹2,176 order had two of two. Both previews
+  were consumed. Grouping orders by preview ID returned no duplicates.
+  Codex updated the verification notes using these results.
+- Pending — order tracking, cancellation and verification on a public deployment.
+- Proposed commit — “Add order previews and prevent duplicate orders on retry”.
+
+| File | Purpose |
+| --- | --- |
+| `prisma/schema.prisma` | Store frozen terms and approval state with a unique retry key per owner |
+| `prisma/migrations/20261223080000_checkout/migration.sql` | Extend previews and enforce valid approval records |
+| `src/commerce/cart.ts` | Expose the approval count from the existing quote |
+| `src/lib/cart.ts` | Share cart reads and owner locks with checkout |
+| `src/commerce/checkout.ts` | Build the snapshot, recheck terms and decide the next approval step |
+| `src/lib/checkout.ts` | Lock trusted data, consume approvals, write the order and return receipts |
+| `src/app/api/orders/handler.ts` | Check credentials, origin and exact body fields |
+| `src/app/api/orders/preview/route.ts` | Connect preview requests to the checkout service |
+| `src/app/api/orders/place/route.ts` | Connect approvals to the same service |
+| `src/app/cart.tsx` | Switch between editing, review and the receipt |
+| `src/app/checkout.tsx` | Show terms, collect approval and retry the same request after a lost response |
+| `src/app/cart.css` | Style delivery details, the extra approval and the receipt |
+| `test/checkout.test.ts` | Exercise exact thresholds, stage order, expiry and stale terms |
+| `test/account.test.ts` | Cover checkout authentication, input validation and error handling |
+| `scripts/verify-checkout.ts` | Check the running API with two independent evaluation users |
+| `README.md` | Document checkout setup, responses and testing |
+| `ARCHITECTURE.md` | Explain locks, snapshots, the second approval and rollback |
+| `docs/EXECUTION.md` | Record the review checkpoint |
+| `docs/AI_LOG.md` | Record local tests and the Windows and development Neon checks |
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

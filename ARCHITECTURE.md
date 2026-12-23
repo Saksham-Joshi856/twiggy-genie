@@ -105,8 +105,8 @@ Every nonempty proposal passes through `quoteCart`. Only a valid edit
 returns a write plan. The same transaction updates the version and the
 affected line, or deletes all lines on clear. Emptying retains the cart ID
 and version history. A later profile edit can make a stored line ineligible.
-A read reports that problem without silently removing items. Future preview
-and placement must recheck eligibility even when the version still matches.
+A read reports that problem without silently removing items. Preview and
+placement recheck eligibility even when the version still matches.
 
 ## Runtime search
 
@@ -180,7 +180,7 @@ and checkout estimates consistent. Search uses the stored open flag.
 The importer preserves the supplied hours. Query filters are explicit.
 Only the offline checks read intent expectations.
 
-## Planned request flow after Phase 1A
+## Planned request flow with MCP
 
 ```mermaid
 flowchart TD
@@ -201,7 +201,7 @@ does not belong in a policy decision or an instruction to the agent.
 ## Database design prepared in Phase 1B.2
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)
-are deployed on development Neon as of Phase 1B.3. Checkout remains a future service responsibility. Search reads the two catalogue tables.
+describe the initial tables. Later migrations add token types, time limits, cart constraints and checkout state. Search reads the two catalogue tables.
 
 ### Catalogue ingestion (Phase 1B.3)
 
@@ -252,7 +252,7 @@ erDiagram
 | Dish | Official text `id` | Belongs to one restaurant. Stores the structured food attributes, price, prep time and rating. Names may repeat. |
 | Cart | UUID `id` | Unique `userId` allows one reusable draft per user. Optional restaurant, version and extra request limits. |
 | CartItem | `cartId, dishId` | Both fields are foreign keys. Repeated selections change the positive quantity on one line. |
-| OrderPreview | UUID `id` | Unique confirmation token hash, user, cart, version, price, destination, approval counts, creation, expiry and consumption times. |
+| OrderPreview | UUID `id` | Owner, cart, version, snapshot, destination, confirmation and retry digests, approval counts, second approval ID and timestamps. |
 | Order | UUID `id` | User, restaurant and unique preview reference, final total, address snapshot, ETA, status and event timestamps. |
 | OrderItem | `orderId, dishId` | Both fields are foreign keys. Each line preserves the purchased name, unit price and quantity. |
 
@@ -275,8 +275,7 @@ enter the catalogue. The maximum PostgreSQL Int price is 2,147,483,647 paise.
 Receipts intentionally repeat a few facts. The final order stores its
 delivery city, address, total and ETA. The linked preview retains the
 coordinates used in the quote. Order lines copy the name and unit price
-at placement. Later menu edits cannot change those stored values. A future
-service must treat the snapshots as immutable. Restrictive foreign keys
+at placement. Later menu edits cannot change those stored values. Restrictive foreign keys
 block deletion of referenced restaurants, dishes, previews and orders with
 lines. Cascades are limited to profiles and access tokens on user deletion,
 and draft lines on cart deletion. Reuse the cart once it has previews.
@@ -308,43 +307,61 @@ and the user's cart. The seven additional indexes support these queries.
 | Order(userId, placedAt) | Show a customer's recent orders |
 | Order(restaurantId, status) | Find orders at a restaurant by stage |
 
-### Database checks and future checkout transaction
+### Checkout transaction and retries
 
-The SQL migration adds checks that Prisma cannot declare in the schema.
-Preserve them when reviewing future migrations. They cover positive prices,
-totals and quantities, nonnegative budgets, versions and times, valid coordinates,
-ratings and spice levels from 0 to 5, price bands 1 to 4, Jain eligibility,
-allergen entries, token dates, approval counts and terminal order timestamps.
-The profile accepts two missing coordinates together. A preview requires a
-complete destination. City-only evaluation accounts need a resolved destination
-before checkout.
+```mermaid
+flowchart TD
+    Review["Review cart"] --> Quote["Quote current items and destination"]
+    Quote --> Preview["Save terms and issue a 10 minute confirmation"]
+    Preview --> Consent["Customer approves"]
+    Consent --> Check{"Owner, expiry and terms still valid?"}
+    Check -->|No| Reject["Reject, keep cart"]
+    Check -->|Yes| Count{"Second approval needed?"}
+    Count -->|Yes| Prompt["Return 202 and second approval ID"]
+    Prompt --> Again["Customer confirms again"]
+    Again --> Check
+    Count -->|No| Save["Consume preview, create order and empty cart"]
+```
 
-The future service must perform these steps.
+`src/commerce/checkout.ts` decides whether an approval is sufficient.
+`src/lib/checkout.ts` applies that decision in PostgreSQL. A future MCP
+adapter should call the same service. Clients must show the summary before
+asking for approval. The server can validate the sequence and the exact
+terms. Only the client can associate a human reply with an approval request.
 
-1. Lock the user's cart or conditionally update its expected version. Save
-   the line changes and increment the version in one transaction. Enforce
-   one restaurant across all lines. Clearing the cart also increments its
-   version and clears its restaurant. Never reset the version after checkout.
-2. Quote trusted records with `quoteCart`. Store the result, current cart
-   version, destination, expiry and the hash of a fresh confirmation token.
-   The version is a snapshot. A foreign key to the live version would
-   prevent the next cart edit.
-3. For each explicit approval, check the authenticated owner, expected
-   approval stage, current cart version, live expiry and unused state.
-   Increment once per distinct action. A retry of stage one must never
-   count as stage two. The SQL check requires one approval at 200,000 paise
-   and two above it. Completed approvals cannot exceed the required count.
-4. For final approval, lock the draft and preview in a consistent order.
-   Recheck the owner, version, address, restrictions, budget, restaurant
-   availability and quote. Require a fresh preview if the terms changed.
-   Use the database clock to conditionally consume the unused, unexpired
-   preview. Require exactly one changed row. Insert one order and its
-   nonempty snapshot lines, verify their sum, and clear and advance the cart
-   in the same transaction. Roll back every change on failure.
+1. Resolve the owner from the credential. The transaction locks that
+   profile, as cart edits do. It locks the nonempty cart and takes shared
+   locks on its dishes and restaurant while quoting. Profile edits,
+   price changes and closures cannot slip between validation and insertion.
+2. Read the profile and load the menu again. Use the city's demo point
+   for both registered and evaluation users. Freeze the lines, total,
+   restaurant, destination, ETA, safety constraints and cart version in
+   JSONB, plus queryable approval metadata. Store the digest of a random
+   32-byte confirmation secret. The customer receives the original.
+   Missing snapshots on older rows require a fresh preview.
+3. A placement must supply approval, the secret and a retry key. Lookup
+   includes the owner. Check the version and requote even if the version
+   matches. Compare the complete terms, including prices, with the snapshot.
+   A profile edit or closure can make an unchanged draft unsafe.
+4. The first approval binds the key digest to the preview. A unique index
+   on owner and key digest prevents key reuse across checkouts. Above
+   200,000 paise, save the first approval and return a fresh second ID.
+   A retry without that ID cannot count as the second approval. The
+   original expiry still applies. The database also checks the threshold.
+5. For the final approval, conditionally consume the unused preview against
+   the database clock after lock waits. Insert the order with a copy of each
+   line. Clear the draft and its limits and advance the version. A failed
+   insert rolls back consumption and cart changes together. Unique preview
+   ownership and the profile lock ensure competing requests cannot buy twice.
 
-A check constraint can compare stored timestamps and counts. It cannot
-observe the passage of time, verify a human action, or sum other rows.
-The future service also owns status transitions from `PLACED` through
+The retry path for a consumed preview requires the original account, secret,
+key and final approval stage. It only reads the linked receipt. It cannot
+place another order or clear a later cart. An expired unused preview cannot
+place an order. The drawer keeps credentials in memory and loses retry
+context on reload. Expired previews currently remain in the database.
+A retention job should preserve the previews referenced by receipts.
+
+The next phase implements status transitions from `PLACED` through
 `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`, plus the
 `CANCELLED` path. Write the matching terminal timestamp with its status.
 
@@ -361,8 +378,8 @@ The future service also owns status transitions from `PLACED` through
   orders require an egg-compatible diet. Check declared allergens separately.
   The importer validates the seven v1 tags and rejects missing allergen lists.
   An empty list means the catalogue declares no allergens for that item.
-- A successful quote only reports the number of approvals needed. The next
-  stage must issue a short-lived preview ID bound to the authenticated user
+- A successful quote only reports the number of approvals needed. Checkout
+  issues a short-lived confirmation ID bound to the authenticated user
   and cart. A cart edit invalidates the preview. For totals above ₹2,000,
   require a separate second approval. Consume the preview and create the
   order in one transaction so two simultaneous retries cannot buy twice.

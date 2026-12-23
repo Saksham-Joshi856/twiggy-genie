@@ -123,6 +123,7 @@ export function cartView(profile: Preferences, draft: Draft) {
     version: draft.version, restaurant: shop ? { id: shop.id, name: shop.name } : null,
     items, itemCount: items.reduce((count, item) => count + item.quantity, 0),
     budgetPaise, maxMinutes, diet, allergens, totalPaise, remainingPaise: budgetPaise - totalPaise,
+    confirmationsNeeded: problem ? null : quote?.confirmationsNeeded ?? null,
     etaMinutes: problem ? null : quote?.etaMinutes ?? null, problem
   };
 }
