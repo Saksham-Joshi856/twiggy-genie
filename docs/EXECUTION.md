@@ -4,11 +4,12 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 23 Dec.** Phase 2.6A passed on Windows and
-production Neon. The schema is current and the catalogue and demo
-account counts match the expected initial state. Phase 2.6B covers
-Vercel deployment and live checks. The runtime target is Node 24.x.
-Confirm the selected version in the first hosted build log.
+**Current checkpoint · 23 Dec.** Phase 2.6B live HTTP checks and browser
+sign-ins passed. Saksham used different accounts in normal and incognito windows.
+The guest search returned four matches at 30 minutes and one at 25.
+The checkout retry returned the same receipt. Production Neon showed
+one ₹272 evaluation order, a consumed preview and no duplicate preview IDs
+in the order table. The stored status was PLACED at the time of the query.
 A checked box means the acceptance check passed and the owner reviewed it.
 
 ## 22 Dec · Commerce API and first live order
@@ -43,10 +44,17 @@ A checked box means the acceptance check passed and the owner reviewed it.
 - [x] **6A. Production database.** Checked the separate Neon target, pooled
   and direct connections, six migrations, explicit catalogue import and
   demo accounts. Verified production counts independently in SQL.
-- [ ] **6B. Vercel.** Configure the pooled production runtime URL. Keep
-  migrations and seed separate from the build. Test the deployed URL
-  in incognito. Run `scripts/smoke.sh` against `BASE_URL` for
-  login, search, add, preview, placement and tracking. Record the result.
+- [x] **6B. Live HTTP check.** Saksham ran `node scripts/smoke.ts` and
+  `node scripts/smoke.ts --place-demo` against the production site.
+  Login, logout, search, evaluation token, cart, preview, placement,
+  retry, tracking at 10× and cart clearing passed. The shell equivalent
+  is `BASE_URL=https://twiggy-genie-ebon.vercel.app sh scripts/smoke.sh --place-demo`.
+- [x] **6B. Browser sign-in.** Saksham signed in to separate demo accounts
+  in normal and incognito windows. The repeat HTTP check also verified
+  search, login, session and logout without placing another order.
+- [ ] **Deployment review.** Check the production revision, Node 24.x
+  and pooled runtime setting in Vercel. Keep the direct connection for
+  local release commands. Keep migrations and seeding separate from the build.
 
 ## 23 Dec · Remote MCP
 

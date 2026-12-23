@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Search the official Twiggy Genie v1 menu from a local Next.js application.
+Search the official Twiggy Genie v1 menu [on the live site](https://twiggy-genie-ebon.vercel.app/) or run the app locally.
 Six-city search filters dishes by diet, declared allergens, budget, spice
 and estimated delivery time. Signed-in users can save a cart, place a simulated order and track it.
 
@@ -196,6 +196,42 @@ the pooled production URL as the server's `DATABASE_URL`. Keep the direct
 migration URL on the operator machine. The hosted search needs no raw ZIP
 or JSON files. Deployment and live testing are separate steps.
 
+## Check a deployment
+
+Open [Twiggy Genie](https://twiggy-genie-ebon.vercel.app/) in a private window.
+The default Bengaluru search should return four dishes. At 25 minutes
+only the dosa from Sweet Corner 85 should remain.
+
+Run the HTTP check from the repo with Node 24. Set `BASE_URL` in the
+shell to your trusted deployment's HTTPS origin or a local HTTP origin.
+The script uses no database credentials and refuses redirects.
+
+```powershell
+$env:BASE_URL = "https://twiggy-genie-ebon.vercel.app"
+node scripts/smoke.ts
+```
+
+This checks both searches, signs in to the first public demo account,
+checks the session and signs out. It leaves the demo cart untouched.
+For a full check, run **one** of the following commands. Each full run
+creates a fresh evaluation user and places one simulated ₹272 order.
+There is no payment or real delivery. Test records remain in the database.
+
+```powershell
+node scripts/smoke.ts --place-demo
+```
+
+```sh
+BASE_URL=https://twiggy-genie-ebon.vercel.app sh scripts/smoke.sh --place-demo
+```
+
+The full check also exercises the evaluation token, authenticated search,
+cart persistence and preview. It approves only one D2114 at ₹272 with a
+20-minute estimate. It repeats the placement request with the same key,
+checks the original receipt and timeline, and verifies the cart is empty.
+A failure exits nonzero. After a timeout during placement, check the
+database before rerunning because a new run uses a new buyer and key.
+
 ## Temporary Prisma dependency override
 
 `@prisma/config` 7.10.1 pins `effect` 3.20.0, which is affected by
@@ -346,8 +382,8 @@ HTTP 401. The remote MCP transport is still pending.
 
 `npm test` includes authentication, validation and isolation checks with
 an in-memory store. `npm run test:data` checks all six cities against the
-official files. Before a public launch, test origin handling on the deployed
-host and add distributed request limits and expired evaluation-user cleanup.
+official files. Remaining work includes testing cross-origin rejection on the
+hosted app, distributed request limits and expired evaluation-user cleanup.
 Current throttling is per server process. Expiry prevents use of old tokens
 but does not delete rows.
 
@@ -654,6 +690,13 @@ does not run an AI agent, change a cart or place an order.
 
 ## Implementation status
 
+- Verified on [Vercel](https://twiggy-genie-ebon.vercel.app/) on 23 Dec 2026 —
+  Bengaluru search, demo login and logout, evaluation token, cart, preview,
+  simulated placement, retry, tracking and cart clearing. The retry returned
+  the same receipt. Production Neon showed one ₹272 order for the test
+  and one completed approval. The tracking check read the initial timeline.
+  It did not wait for delivery. Separate demo logins worked in normal
+  and incognito windows.
 - Working locally — Next.js search page and `POST /api/search` for the
   six cities, diet and allergen checks, validated single-restaurant
   cart quotes, budget and ETA checks, the number of confirmations required,
@@ -666,11 +709,11 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Pending — restaurant and menu endpoints, MCP tools, chat, deployment
+- Pending — restaurant and menu endpoints, MCP tools, chat
   and evaluation against the supplied intents.
 
 The two demo accounts require an explicit seed on each target database.
-Public deployment and end-to-end agent scores are pending. See [the design](ARCHITECTURE.md) for assumptions.
+See [the design](ARCHITECTURE.md) for assumptions.
 Keep local credentials in `.env` and raw data under `data/raw/`.
 
 ## AI usage log
@@ -793,3 +836,11 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   On 24.24.0, Prisma generation and the local production build passed
   without database credentials or raw menu files. The 125 tests, typecheck
   and lint passed. Hosted verification is pending.
+- 23 Dec 2026 — Codex added a deployment check with optional simulated
+  checkout. Public guest search returned four matches at 30 minutes and
+  one at 25. Both automated checkout runs used isolated local PostgreSQL.
+- 23 Dec 2026 — Saksham ran both checks against Vercel and checked the
+  result in production Neon. Codex updated the status and checklist from
+  his terminal and SQL output. No preview was linked to multiple orders.
+  Saksham also confirmed separate browser sign-ins and repeated the
+  search and session checks without creating a second order.

@@ -450,6 +450,46 @@ public URL and live smoke checks are pending.
 
 Proposed commit — `Keep Vercel builds on Node 24`
 
+## 23 Dec 2026 · Phase 2.6B · Check the hosted app
+
+Saksham built locally on Node 24.24.0 and pushed `20d1025`. Codex checked
+the public site as a guest. A previous catalogue request returned 503.
+The next check returned four Bengaluru dishes at 30 minutes and just
+the ₹272 dosa at 25. The reason for the earlier failure is unconfirmed.
+
+- `scripts/smoke.ts` checks search and demo login. With `--place-demo`,
+  a separate evaluation user tests checkout, retries and tracking.
+- `scripts/smoke.sh` starts the same check from a shell. `.gitattributes`
+  keeps that script on LF when the repo is checked out on Windows.
+- `test/smoke.test.ts` covers invalid origins and options, stopping on
+  a 503 and keeping response details out of the terminal.
+- `.env.example` names the shell variable. `README.md` explains the
+  target and writes, `docs/EXECUTION.md` tracks the remaining checks
+  and `docs/AI_LOG.md` records the evidence.
+
+Codex ran 100 unit/API tests, 27 data checks, typecheck and lint.
+Against the local production build with disposable PostgreSQL, the
+default check created no orders. The shell and Node full runs each
+created exactly one order including the retry. The speed check accepts
+the simulator's full 1–300 range.
+
+Saksham ran the default and full checks on the Vercel URL from PowerShell.
+Both passed. His production Neon query showed one Bengaluru evaluation
+order for a single Mysore Masala Dosa (Regular) at ₹272, with a 20-minute
+ETA, 10× speed, one required and completed approval and a consumed preview.
+The retry returned the original receipt and the duplicate-preview query
+returned no rows. The stored status was PLACED. Reading the table directly
+does not run the simulator.
+
+Codex corrected the outdated deployment status in `README.md`, separated
+the live HTTP result from the browser review in `docs/EXECUTION.md` and
+recorded the supplied evidence here. Saksham repeated the live search and
+session checks without checkout and confirmed separate logins in normal
+and incognito windows. The HTTP checks cannot establish the deployed
+revision, Node version or environment variable settings.
+
+Proposed commit — `Check search, login and checkout on a deployed site`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the
