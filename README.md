@@ -53,6 +53,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm run test:data` | Check the rules and injected search handler against the official v1 files offline |
 | `npm run demo` | Run the synthetic cart example |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
+| `npm run db:release` | Preview the separate production endpoint and database without connecting |
 | `npm run db:seed:demo` | Preview the target for the two public test logins without any writes |
 | `npm run db:check` | Run a read-only check of each Neon connection |
 | `npm run db:seed` | Import the local v1 restaurants and dishes into development Neon |
@@ -149,6 +150,48 @@ rerun reports zero inserts or updates. It never deletes extra records.
 Verification checks all fields by ID, menu sizes and official v1 totals.
 Missing, extra or changed rows cause a nonzero exit. Run `npm run db:verify`
 alone for a read-only check. Keep the original v1 files available locally.
+
+### Prepare a separate release database
+
+Run these commands from the repository root on your own computer. No
+installation, build, server start or request automatically imports data.
+
+1. Leave development credentials in `.env`. Use an isolated production
+   database with no development profiles, tokens or orders. Check the
+   actual branch name in the Neon console. An endpoint ID alone cannot
+   establish which branch you selected.
+2. In the ignored local file `.env.release`, set only `DATABASE_URL` (pooled)
+   and `DIRECT_URL` (direct) for that production database. Use the same
+   role on both URLs. Keep the standard TLS parameters. Run
+   `git check-ignore .env.release` and confirm it prints the filename.
+   Keep both files local. Do not paste the connection strings in logs.
+3. Run `npm run db:release` for an offline preview. Compare the printed
+   endpoint/database with the intended production branch. Run
+   `npm run db:release -- status` to check both connections and migration
+   status without applying changes. Pending migrations give a nonzero exit.
+   On a fresh database, review the six migration names listed above.
+4. Only after verifying the target and migration list, substitute the exact
+   preview value for `ep-example/neondb` in each command below. Run one
+   command at a time, stopping on errors or unexpected output.
+
+```sh
+npm run db:release -- migrate --target=ep-example/neondb
+npm run db:release -- status
+npm run db:release -- seed --target=ep-example/neondb
+```
+
+Migration applies every pending migration. Seed requires an up-to-date
+schema, Prisma Client and the local v1 files. It imports and verifies
+the catalogue, then creates only missing public demo accounts. Each
+step has its own transaction. If an account conflicts, the catalogue
+may already be committed. Investigate the conflicting record before a
+retry. Repeating an unchanged import preserves existing demo profiles.
+
+The release command selects its two database URLs from the local release
+file. It leaves the development file untouched. For hosting, configure
+the pooled production URL as the server's `DATABASE_URL`. Keep the direct
+migration URL on the operator machine. The hosted search needs no raw ZIP
+or JSON files. Deployment and live testing are separate steps.
 
 ## Temporary Prisma dependency override
 
@@ -734,3 +777,12 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   and owner isolation. In the browser a ₹272 Dal Makhani order progressed
   through all five stages in 90 seconds at 10×. Saksham confirmed that
   two accounts showed separate order histories.
+- 23 Dec 2026 — Codex added the release database command. The 98 unit/API
+  tests, 27 data tests, typecheck, lint and build passed. A disposable
+  PostgreSQL rehearsal checked migration, a repeated seed and rollback
+  on an unexpected row.
+- 23 Dec 2026 — On Windows, Saksham ran all 125 tests, typecheck and lint
+  successfully. He applied all six migrations to production Neon and
+  verified the catalogue import. SQL showed 120 restaurants across six
+  cities (111 open, nine closed), 3,000 dishes, two users, two profiles
+  and zero orders. Vercel deployment and live checks are pending.

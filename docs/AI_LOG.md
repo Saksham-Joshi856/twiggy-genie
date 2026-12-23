@@ -387,6 +387,47 @@ Public deployment and live verification remain pending.
 
 Proposed commit — `Show order history and allow cancellation before preparation`
 
+## 23 Dec 2026 · Phase 2.6A · Prepare the release database
+
+Saksham confirmed independent order histories and asked to proceed. Codex
+kept the release settings separate from local development and added an
+explicit preview, status, migration and import workflow.
+
+| File | Purpose |
+| --- | --- |
+| `package.json` | Expose the local db:release command |
+| `scripts/release-db.ts` | Select the target, run the requested step and avoid logging connection strings |
+| `scripts/release-target.ts` | Validate Neon URL pairs, TLS settings and exact target confirmation |
+| `scripts/seed-catalogue.ts` | Retain the default production refusal and verify the explicit release import before commit |
+| `test/release.test.ts` | Exercise the target checks, rejected options and write confirmation |
+| `README.md` | Document the operator workflow and checks |
+| `ARCHITECTURE.md` | Explain the production boundary and transaction scope |
+| `docs/EXECUTION.md` | Leave the public deployment check open |
+| `docs/AI_LOG.md` | Record this rehearsal and its limits |
+
+The initial typecheck caught a widened NODE_ENV type. Codex typed the
+child environment explicitly. All 98 unit/API tests, 27 data checks,
+lint, typecheck and the production build passed. The development server returned 401 for an unauthenticated order read. A local rehearsal routed the Prisma CLI and
+driver to disposable PostgreSQL. It rejected a wrong target, applied six
+migrations and ran the seed twice, leaving 120 restaurants, 3,000 dishes
+and two demo users. An extra restaurant caused an intentional failure,
+and the catalogue transaction rolled back. The development file was
+unchanged. The rehearsal did not exercise a real Neon release connection.
+
+Saksham confirmed on Windows that Git ignored the release settings file.
+All 98 unit/API tests and 27 data tests passed, along with typecheck and
+lint. The production database initially had no public tables. He checked
+both connections, applied the six pending migrations and confirmed the
+schema was current. The release command passed catalogue import, field
+verification and demo account setup. His production SQL query returned
+120 restaurants (111 open, nine closed), 3,000 dishes, six cities, two
+users, two profiles and zero orders.
+
+Codex updated the README, execution checklist and this log from the
+reported checks. Hosted login and ordering still need verification.
+
+Proposed commit — `Check the release database before migrations and catalogue imports`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

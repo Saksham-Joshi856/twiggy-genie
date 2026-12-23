@@ -1,7 +1,9 @@
-import { config } from "dotenv";
+import { config, parse } from "dotenv";
 import { loadCatalogue } from "../src/commerce/catalogue.ts";
 import { createPrismaClient } from "../src/lib/create-prisma-client.ts";
-import { checkImport } from "./catalogue-checks.ts";
+import { readFileSync } from "node:fs";
+import { releaseTarget } from "./release-target.ts";
+import { checkImport, verifyCatalogue } from "./catalogue-checks.ts";
 
 config({ quiet: true });
 
@@ -17,8 +19,14 @@ async function seed() {
   const catalogue = loadCatalogue();
   checkImport(catalogue);
 
-  stage = "development connection checks";
-  if (process.env.NODE_ENV === "production") throw new Error();
+  stage = "catalogue target checks";
+  const production = process.env.NODE_ENV === "production";
+  const args = process.argv.slice(2);
+  if (production) {
+    const release = releaseTarget(parse(readFileSync(".env")), parse(readFileSync(".env.release")));
+    if (args.length !== 1 || args[0] !== "--production-target=" + release.target ||
+        process.env.DIRECT_URL !== release.direct || process.env.DATABASE_URL !== release.pooled) throw new Error();
+  } else if (args.length) throw new Error();
   const direct = new URL(process.env.DIRECT_URL ?? "");
   const pooled = new URL(process.env.DATABASE_URL ?? "");
   if (direct.hostname.split(".")[0].endsWith("-pooler") ||
@@ -60,6 +68,10 @@ async function seed() {
             "rating" = EXCLUDED."rating"
           WHERE current_row.* IS DISTINCT FROM EXCLUDED.*
         `;
+      }
+      if (production) {
+        stage = "checking all imported fields before commit";
+        verifyCatalogue(catalogue, await tx.restaurant.findMany(), await tx.dish.findMany());
       }
       return { restaurants, dishes };
     }, { maxWait: 15_000, timeout: 90_000 });

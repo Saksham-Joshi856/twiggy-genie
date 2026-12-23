@@ -220,6 +220,19 @@ describe the initial tables. Later migrations add token types, time limits, cart
    the official v1 totals. Extra rows fail verification. The application
    needs the pooled connection for search. Offline tests need no credentials.
 
+### Release database boundary
+
+The operator runs `scripts/release-db.ts` locally. It parses the development
+and release files separately, refuses the development endpoint and checks
+that direct and pooled release settings agree. The operator still verifies
+the production branch in Neon. The default preview makes no connection.
+Status checks are read-only. Migration and seed require a matching target
+argument, use child processes with scoped environment variables and keep
+driver diagnostics out of console output. A failed verification in the
+import transaction rolls back the catalogue. A second verification reads
+the committed rows before the separate demo transaction runs. The app
+build has no migration or seed step.
+
 ### Entity relationships
 
 Read `||` as exactly one, `o|` as zero or one, and `o{` as zero or many.

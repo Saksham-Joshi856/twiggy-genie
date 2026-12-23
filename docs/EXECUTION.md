@@ -4,11 +4,10 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 23 Dec.** Phase 2.5 passed on Windows and
-development Neon. Saksham verified the five delivery timestamps and
-separate order histories. The API checks covered concurrent cancellation.
-Phase 2.6 starts with production database preparation. Public deployment
-and live verification are pending.
+**Current checkpoint · 23 Dec.** Phase 2.6A passed on Windows and
+production Neon. The schema is current and the catalogue and demo
+account counts match the expected initial state. Phase 2.6B covers
+Vercel deployment and live checks.
 A checked box means the acceptance check passed and the owner reviewed it.
 
 ## 22 Dec · Commerce API and first live order
@@ -40,11 +39,12 @@ A checked box means the acceptance check passed and the owner reviewed it.
   reads, persist changes and return the timestamp timeline. Include ACCEPTED.
   Support cancellation and test terminal states, ownership and a configurable
   speed multiplier. Document any new setting in .env.example.
-- [ ] **6. Vercel.** Verify the actual Neon production branch and database.
-  Use a pooled runtime URL and direct migration URL. Review the existing
-  seed's production guard and provide an intentional production import
-  path. Apply migrations and seed separately from the build. Test the
-  deployed URL in incognito. Run `scripts/smoke.sh` against `BASE_URL` for
+- [x] **6A. Production database.** Checked the separate Neon target, pooled
+  and direct connections, six migrations, explicit catalogue import and
+  demo accounts. Verified production counts independently in SQL.
+- [ ] **6B. Vercel.** Configure the pooled production runtime URL. Keep
+  migrations and seed separate from the build. Test the deployed URL
+  in incognito. Run `scripts/smoke.sh` against `BASE_URL` for
   login, search, add, preview, placement and tracking. Record the result.
 
 ## 23 Dec · Remote MCP
