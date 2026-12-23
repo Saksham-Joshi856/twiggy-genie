@@ -1,15 +1,23 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { Preferences } from "../commerce/preferences.ts";
-import { registerCatalogueTools, type McpCatalogueServices } from "./tools.ts";
+import type { Identity } from "../auth/store.ts";
+import {
+  registerCartTools,
+  registerCatalogueTools,
+  type McpServices
+} from "./tools.ts";
 
 export const MCP_SERVER_NAME = "twiggy-genie";
 export const MCP_SERVER_VERSION = "0.1.0";
 
 /**
- * Creates a fresh request-scoped MCP server instance with the two read-only
- * catalogue tools bound to the authenticated owner's saved profile.
+ * Creates a fresh request-scoped MCP server instance with catalogue tools bound
+ * to the authenticated owner's saved profile and cart tools bound to the owner's
+ * trusted identity ID. No identity is kept in global mutable state.
  */
-export function createMcpServer(profile: Preferences, services: McpCatalogueServices): McpServer {
+export function createMcpServer(
+  identity: Pick<Identity, "id" | "profile">,
+  services: McpServices
+): McpServer {
   const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
@@ -21,6 +29,7 @@ export function createMcpServer(profile: Preferences, services: McpCatalogueServ
       }
     }
   );
-  registerCatalogueTools(server, profile, services);
+  registerCatalogueTools(server, identity.profile, services);
+  registerCartTools(server, identity, services);
   return server;
 }

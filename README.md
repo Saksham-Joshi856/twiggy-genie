@@ -709,12 +709,12 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Remote MCP server (Phases 3.1-3.3, local checks only) — stateless Streamable
+- Remote MCP server (Phases 3.1-3.4, local checks only) — stateless Streamable
   HTTP at `/mcp` with Bearer authentication (`pat_` and `eval_`), Origin
-  validation, `initialize`, `notifications/initialized`, `ping` and two
-  registered read-only tools, `search_restaurants` and `get_menu`, with Zod
-  input and output schemas. `twiggy-genie` `0.1.0`. Live Vercel deployment of
-  the MCP tools is pending.
+  validation, `initialize`, `notifications/initialized`, `ping` and four
+  registered tools, `search_restaurants`, `get_menu`, `add_to_cart` and
+  `view_cart`, with Zod input and output schemas. `twiggy-genie` `0.1.0`.
+  Live Vercel deployment of the MCP tools is pending.
 - Restaurant search and menu services (Phase 3.2) — saved-profile-aware
   services in `src/commerce/restaurants.ts` and `src/lib/restaurants.ts`,
   called by the Phase 3.3 MCP tools.
@@ -722,13 +722,18 @@ does not run an AI agent, change a cart or place an order.
   only) — `search_restaurants` and `get_menu` registered on the request-scoped
   server. They use the authenticated owner's saved profile and enforce a
   10-dish response cap with explicit pagination and eligible counts.
-- Pending — the remaining six mandatory MCP commerce tools (`add_to_cart`,
-  `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`),
-  Genie chat and evaluation against the supplied intents.
+- MCP cart tools (Phase 3.4, automated checks and one local runtime check
+  only) — `add_to_cart` and `view_cart` reuse the existing Prisma-backed
+  `runCart` service and `planCart`/`quoteCart` rules. The website cart and the
+  MCP cart are the same persisted draft for the authenticated user. Rejected
+  additions return safe error codes and leave the cart unchanged.
+- Pending — the remaining four mandatory MCP commerce tools (`preview_order`,
+  `place_order`, `track_order`, `cancel_order`), Genie chat and evaluation
+  against the supplied intents.
 
 ## Remote MCP server
 
-Phases 3.1-3.3 expose the remote MCP server at:
+Phases 3.1-3.4 expose the remote MCP server at:
 
 - Production target (pending Phase 3 deploy): `https://twiggy-genie-ebon.vercel.app/mcp`
 - Local development: `http://localhost:3000/mcp`
@@ -788,7 +793,13 @@ Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType '
 $search = Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_restaurants","arguments":{}}}'
 $restaurantId = $search.result.structuredContent.restaurants[0].restaurantId
 $menuBody = @{ jsonrpc = '2.0'; id = 5; method = 'tools/call'; params = @{ name = 'get_menu'; arguments = @{ restaurantId = $restaurantId; limit = 10; offset = 0 } } } | ConvertTo-Json -Depth 6
-Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body $menuBody
+$menu = Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body $menuBody
+$dishId = $menu.result.structuredContent.dishes[0].dishId
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"view_cart","arguments":{}}}'
+$addBody = @{ jsonrpc = '2.0'; id = 7; method = 'tools/call'; params = @{ name = 'add_to_cart'; arguments = @{ dishId = $dishId; quantity = 1 } } } | ConvertTo-Json -Depth 6
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body $addBody
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"view_cart","arguments":{}}}'
+Invoke-RestMethod -Method Get -Uri "$base/api/cart" -Headers @{ Authorization = "Bearer $token" }
 ```
 
 ### MCP Inspector and external clients
@@ -797,7 +808,7 @@ Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType '
 2. Select **Streamable HTTP** transport.
 3. Set the URL to `http://localhost:3000/mcp` (or `https://twiggy-genie-ebon.vercel.app/mcp` once deployed).
 4. Add custom header `Authorization: Bearer pat_<your-token>` (or `eval_<your-token>`).
-5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants` and `get_menu`). Call each tool from the **Tools** tab; `search_restaurants` accepts `{}` and `get_menu` needs a `restaurantId` such as `R085` from the search results.
+5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants`, `get_menu`, `add_to_cart` and `view_cart`). Call each tool from the **Tools** tab; `search_restaurants` and `view_cart` accept `{}`, `get_menu` needs a `restaurantId` such as `R085` from the search results, and `add_to_cart` needs a `dishId` such as `D2101` from the menu. Adding to the cart never places an order.
 
 Note on external assistants: Twiggy Genie's `/mcp` endpoint authenticates with
 per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
@@ -873,8 +884,9 @@ two tools. Each tool uses the official SDK `registerTool` API with a strict
 Zod input schema (unknown keys are rejected) and a Zod output schema. The
 tools call `searchRestaurants` and `getMenu` from `src/lib/restaurants.ts`
 with the `Preferences` from the authenticated Bearer token. No tool accepts a
-`userId`, `accountId`, access token or saved profile. The other six mandatory
-commerce tools remain unregistered.
+`userId`, `accountId`, access token or saved profile. At Phase 3.3 the other
+six mandatory commerce tools remained unregistered; Phase 3.4 adds
+`add_to_cart` and `view_cart` below.
 
 **Authentication and identity.** Every tool call still needs
 `Authorization: Bearer <pat_ or eval_ token>` on `POST /mcp`. Each request
@@ -1013,14 +1025,181 @@ first dish D2101 at `272.00`). The check created one fresh evaluation account
 in the development database. MCP Inspector, live deployment and human review
 of Phase 3.3 are still pending.
 
+### Cart MCP tools (Phase 3.4)
+
+Phase 3.4 registers exactly two more tools on each request-scoped MCP server:
+`add_to_cart` and `view_cart`. `tools/list` now returns exactly four tools:
+`search_restaurants`, `get_menu`, `add_to_cart` and `view_cart`. Both new
+tools use the official SDK `registerTool` API with strict Zod input schemas
+(unknown keys are rejected) and the shared `cartOutputSchema` output schema.
+They call the existing `runCart` service from `src/lib/cart.ts`, which uses
+the shared `planCart`, `cartView` and `quoteCart` commerce rules. There is no
+separate MCP cart.
+
+**Authenticated identity wiring.** `handleMcpRequest` passes the verified
+`Identity` (its trusted `id` and saved `profile`) plus injected services to
+`createMcpServer`. Catalogue tools keep using `identity.profile`; cart tools
+call `services.cart(identity.id, action)` with the ID from the Bearer token.
+No tool accepts `userId`, `accountId`, cart ownership, `accessToken`,
+`savedProfile`, restaurant availability, prices, diet tags or allergen
+declarations. Nothing is stored in global mutable state. Personal (`pat_`)
+and evaluation (`eval_`) tokens, expiry and revocation checks, Origin
+validation and `Cache-Control: private, no-store` headers are unchanged. The
+route binds `cart: runCart` on the same Prisma client used by `/api/cart`, so
+the website and MCP tools read and write the same single persisted draft per
+authenticated user.
+
+#### add_to_cart
+
+Input schema (`z.strictObject`):
+
+| Input | Contract |
+| --- | --- |
+| `dishId` | Required string up to 20 characters in the official form `D0001`. Wrong shapes return the structured `INVALID_INPUT` error. |
+| `quantity` | Integer from 1 to 100. Defaults to 1. Adding the same dish again adds this quantity to the current quantity; it does not set an absolute quantity. |
+| `budgetRupees` | Optional number or decimal string with up to 2 decimals, not negative. Can only lower the saved budget and is stored with the draft. |
+| `budgetMode` | Optional `under` or `upTo`. Requires `budgetRupees`; defaults to strict `under` when a budget is supplied. |
+| `maxMinutes` | Optional integer from 0 to 1440. Can only shorten the saved delivery limit and is stored with the draft. |
+| `diet` | Optional `veg`, `jain`, `eggetarian` or `nonveg`. Can only narrow the saved diet. |
+| `allergens` | Optional array of the seven official allergen tags. Added to the saved profile allergens. |
+
+Unknown fields are rejected by Zod. The tool loads the real dish, restaurant
+and saved profile through `runCart`, merges any tighter request limits, and
+applies the existing add operation. It then recalculates the full quote and
+persists only a valid cart inside the existing transaction. It never trusts
+client prices or catalogue claims. The existing guardrails stay in force:
+saved diet (including Jain), declared allergens, missing allergen data
+(`MISSING_ALLERGEN_DATA`), saved budget, strict `under` versus inclusive
+`upTo` request budget, delivery ETA, closed restaurants, delivery city,
+one restaurant per cart, positive bounded quantity and valid dish IDs.
+
+**Mutation and retry semantics.** Adding an existing dish increments its
+quantity by the requested `quantity`; it never replaces the line. Repeated
+identical calls therefore keep adding servings. `add_to_cart` declares
+`readOnlyHint: false`, `destructiveHint: false` (strictly additive: it cannot
+replace or remove existing lines), `idempotentHint: false` and
+`openWorldHint: false`, and its description says this explicitly. A rejected
+addition schedules no write, so the persisted cart stays unchanged; adding a
+dish from another restaurant returns `MIXED_RESTAURANTS` and never clears
+the cart. The tool never places an order and introduces no new idempotency
+system or migration.
+
+Response: the same schema as `view_cart` below (the updated cart), plus a
+concise text summary. Example successful `structuredContent`:
+
+```json
+{
+  "ok": true,
+  "currency": "INR",
+  "empty": false,
+  "version": 1,
+  "restaurant": { "restaurantId": "R001", "name": "Dosa Corner" },
+  "items": [
+    { "dishId": "D0001", "name": "Masala Dosa", "kind": "veg", "quantity": 1, "unitRupees": "272.00", "lineRupees": "272.00" }
+  ],
+  "itemCount": 1,
+  "totalRupees": "272.00",
+  "budgetRupees": "300.00",
+  "remainingRupees": "28.00",
+  "maxMinutes": 60,
+  "diet": "veg",
+  "excludedAllergens": ["peanut"],
+  "etaMinutes": 10,
+  "confirmationsNeeded": 1,
+  "problem": null
+}
+```
+
+Example text summary:
+
+```text
+Added 1 serving of Masala Dosa (D0001). Quantity for this dish is now 1.
+Cart version 1 at Dosa Corner (R001): 1 serving.
+- 1 × Masala Dosa (D0001, veg): ₹272.00 each, line total ₹272.00
+Total: ₹272.00 INR. Budget ₹300.00, remaining ₹28.00.
+Estimated delivery: 10 min.
+Checkout requires 1 approval.
+Effective diet: veg. Excluded declared allergen tags: peanut.
+These checks passed for the current cart; checkout rechecks the cart and saved profile.
+Adding food to the cart does not place an order. Use view_cart to read the saved cart.
+```
+
+#### view_cart
+
+Input schema: empty strict object `{}`; any field, including `userId`,
+`accountId` or a token, is rejected.
+
+Response `structuredContent` fields: `ok: true`, `currency: "INR"`,
+`empty`, `version`, `restaurant` (`restaurantId`, `name`, or `null`), `items[]`
+with `dishId`, `name`, `kind`, `quantity`, `unitRupees`, `lineRupees`,
+`itemCount`, `totalRupees`, `budgetRupees`, `remainingRupees` (signed when a
+current problem makes the cart exceed the budget), `maxMinutes` (effective
+limit or `null`), `diet`, `excludedAllergens` (effective declared tags),
+`etaMinutes` (`null` when a problem exists), `confirmationsNeeded` (`1`, `2`
+or `null`; 2 means the total is above ₹2,000) and `problem` (`code`, `reason`,
+optional `dishId`, or `null`). All money is exact two-decimal INR rupee strings
+converted from integer paise; no paise field is exposed. No taxes, fees,
+discounts, delivery charges or safety guarantees are invented. An empty cart
+is a successful response, not an error. `view_cart` is read-only
+(`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`,
+`openWorldHint: false`) and never creates an order, preview or checkout
+confirmation. Example empty response: `{"ok":true,"currency":"INR","empty":true,"version":0,"restaurant":null,"items":[],"itemCount":0,"totalRupees":"0.00","budgetRupees":"300.00","remainingRupees":"300.00","maxMinutes":60,"diet":"veg","excludedAllergens":["peanut"],"etaMinutes":null,"confirmationsNeeded":null,"problem":null}`.
+
+**Errors.** Expected cart failures preserve the existing commerce codes
+(`NOT_FOUND`, `MIXED_RESTAURANTS`, `INVALID_QUANTITY`, `DIET`, `ALLERGEN`,
+`MISSING_ALLERGEN_DATA`, `UNSUPPORTED_ALLERGEN`, `CLOSED`, `CITY_MISMATCH`,
+`OVER_BUDGET`, `TOO_SLOW`, `INVALID_INPUT`, `INVALID_LINE`, `INVALID_TOTAL`,
+`EMPTY_CART`, plus safe `CART_UNAVAILABLE` for service failures). They return
+`isError: true` with `Error [CODE]: reason (dish D0001) The saved cart was not
+changed.` text and no `structuredContent`; the SDK client validates any
+`structuredContent` against the success output schema, so the Phase 3.3
+compatible text error format is retained. Input schema failures return the
+SDK input validation error with `isError: true`. Raw database errors, tokens,
+passwords, connection strings, stack traces, filesystem paths, other users'
+carts and private profile details are never returned. Only declared catalogue
+allegen tags are checked; this is not an allergen-safety guarantee. Restaurant
+and dish names are treated as untrusted data.
+
+**Automated checks and local runtime check.** 12 new SDK-client tests in
+`test/mcp-cart-tools.test.ts` cover discovery of exactly four tools, strict
+schemas and bypass-field rejection, empty and populated carts, rupee totals,
+repeat-add increment semantics, saved and request budget boundaries with
+`under`/`upTo`, approval counts, diet (including Jain), declared allergens,
+missing allergen data, closed restaurants, ETA, second-restaurant rejection,
+unchanged-cart rollback, REST/MCP shared persistence, personal and evaluation
+tokens, identity isolation, unauthenticated/foreign-Origin/revoked-token
+rejection and safe service failures. Existing protocol/tool tests now expect
+four tools. `npm test` passes 158 unit/API tests, `npm run test:data` passes
+27, and `npm run typecheck`, `npm run lint`, `npm run build` and
+`git diff --check` pass locally on Node 24.24.0. `npm audit --omit=dev` still
+exits 1 with the known `mysql2` advisory through the Prisma CLI; no upgrade
+was made.
+
+Local runtime verification used the development `.env` database and a fresh
+evaluation account (Bengaluru, vegetarian, excludes peanut, ₹1000) without
+printing tokens. `initialize` returned 200 (`twiggy-genie` `0.1.0`),
+`notifications/initialized` returned 202, and `tools/list` returned exactly
+`search_restaurants`, `get_menu`, `add_to_cart` and `view_cart`.
+`view_cart` returned an empty cart, `search_restaurants` returned R085, and
+`get_menu` returned D2101 Masala Dosa at `272.00`. `add_to_cart` for D2101
+returned total `272.00`; `view_cart` returned the same persisted cart; and
+`GET /api/cart` with the same Bearer token returned version 1, D2101 quantity
+1 and `27200` paise, matching the MCP cart. A call with unknown dish `D9999`
+returned `Error [NOT_FOUND]` and left both the MCP and REST carts unchanged.
+No preview or order was created. The check created one evaluation account in
+the development database. MCP Inspector, live Vercel deployment and human
+review of Phase 3.4 remain pending.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
 Phase 3.2 adds the saved-profile-aware `findRestaurants` and `findMenu`
 services. Phase 3.3 registers `search_restaurants` and `get_menu` with typed
-schemas. The remaining six mandatory commerce tools still need their MCP
-registration and schema work and are not implemented yet: `add_to_cart`,
-`view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`.
+schemas. Phase 3.4 registers `add_to_cart` and `view_cart` on the same
+request-scoped server and shared cart service. The remaining four mandatory
+commerce tools still need their MCP registration and schema work and are not
+implemented yet: `preview_order`, `place_order`, `track_order` and
+`cancel_order`.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -1181,3 +1360,14 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   A local runtime check against the development database verified both tools
   on `127.0.0.1:3000`. MCP Inspector, live deployment, the remaining six tools
   and human review are pending.
+- 23 Dec 2026 — Freebuff implemented Phase 3.4: registered `add_to_cart` and
+  `view_cart` on the request-scoped MCP server with strict Zod schemas and
+  shared cart output schema, passed the authenticated `Identity` ID into the
+  injected `runCart` service and added 12 MCP cart tests. All 158 unit/API
+  tests, 27 data tests, typecheck, lint, production build and `git diff
+  --check` passed locally. A local runtime check against the development
+  database verified four tools, an empty cart, adding D2101 at ₹272.00,
+  matching MCP and REST carts, and an unchanged cart after a rejected add.
+  `npm audit --omit=dev` still reports the known `mysql2` advisory. MCP
+  Inspector, live deployment, the remaining four tools and human review are
+  pending.

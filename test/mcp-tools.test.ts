@@ -7,19 +7,24 @@ import type { PrismaClient } from "../src/generated/prisma/client.ts";
 import { getMenu, searchRestaurants } from "../src/lib/restaurants.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
 import {
+  addToCartInputSchema,
+  cartOutputSchema,
   formatRupees,
   getMenuInputSchema,
   getMenuOutputSchema,
   MAX_DISHES_PER_RESPONSE,
   searchRestaurantsInputSchema,
   searchRestaurantsOutputSchema,
+  viewCartInputSchema,
   type McpCatalogueServices
 } from "../src/mcp/tools.ts";
 import type { AccountStore } from "../src/auth/store.ts";
 import {
+  cartForStore,
   catalogueServices,
   createMemoryStore,
   issueEvalToken,
+  servicesFor,
   signupPersonalToken,
   testOrigin
 } from "./mcp-fixture.ts";
@@ -31,13 +36,13 @@ type SearchOutput = ReturnType<typeof searchRestaurantsOutputSchema.parse>;
 type MenuOutput = ReturnType<typeof getMenuOutputSchema.parse>;
 type ToolResult = CallToolResult;
 
-async function connectClient(store: AccountStore, token: string, catalogue = services) {
+async function connectClient(store: AccountStore, token: string, catalogue: McpCatalogueServices = services) {
   const client = new Client({ name: "mcp-tools-test", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(mcpUrl, {
     requestInit: { headers: { authorization: "Bearer " + token } },
     fetch: async (input, init) => {
       const request = new Request(input, init);
-      return handleMcpRequest(request, store, catalogue);
+      return handleMcpRequest(request, store, { ...catalogue, cart: cartForStore(store) });
     }
   });
   await client.connect(transport);
@@ -48,7 +53,7 @@ async function withClient<T>(
   store: AccountStore,
   token: string,
   run: (client: Client) => Promise<T>,
-  catalogue = services
+  catalogue: McpCatalogueServices = services
 ) {
   const { client, transport } = await connectClient(store, token, catalogue);
   try {
@@ -109,19 +114,22 @@ async function puneUser(store: AccountStore) {
   });
 }
 
-test("tools/list exposes exactly the two read-only catalogue tools with strict schemas", async () => {
+test("tools/list exposes exactly the four catalogue and cart tools with strict schemas", async () => {
   const { store } = createMemoryStore();
   const token = await issueEvalToken(store);
 
   await withClient(store, token, async client => {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map(tool => tool.name), ["search_restaurants", "get_menu"]);
+    assert.deepEqual(tools.map(tool => tool.name), [
+      "search_restaurants", "get_menu", "add_to_cart", "view_cart"
+    ]);
     for (const tool of tools) {
       assert.ok(tool.description && tool.description.length > 40);
-      assert.equal(tool.annotations?.readOnlyHint, true);
-      assert.equal(tool.annotations?.destructiveHint, false);
-      assert.equal(tool.annotations?.idempotentHint, true);
-      assert.equal(tool.annotations?.openWorldHint, false);
+      const readOnly = tool.name === "search_restaurants" || tool.name === "get_menu" || tool.name === "view_cart";
+      assert.equal(tool.annotations?.readOnlyHint, readOnly, tool.name);
+      assert.equal(tool.annotations?.destructiveHint, false, tool.name);
+      assert.equal(tool.annotations?.idempotentHint, tool.name !== "add_to_cart", tool.name);
+      assert.equal(tool.annotations?.openWorldHint, false, tool.name);
       assert.ok(tool.outputSchema, "output schema must be declared");
       const inputSchema = tool.inputSchema;
       assert.equal(inputSchema.type, "object");
@@ -156,8 +164,25 @@ test("tools/list exposes exactly the two read-only catalogue tools with strict s
     assert.ok(menuOutput.properties && "dishes" in menuOutput.properties && "pagination" in menuOutput.properties);
     assert.ok(menuOutput.required?.includes("eligibleDishCount"));
 
-    // Only the two catalogue tools exist; the other six are not registered yet.
-    const unknown = (await client.callTool({ name: "add_to_cart", arguments: {} })) as ToolResult;
+    const add = tools.find(tool => tool.name === "add_to_cart")!;
+    const addProps = add.inputSchema.properties ?? {};
+    assert.deepEqual(Object.keys(addProps).sort(), [
+      "allergens", "budgetMode", "budgetRupees", "diet", "dishId", "maxMinutes", "quantity"
+    ]);
+    assert.deepEqual(add.inputSchema.required, ["dishId"]);
+    assert.match(add.description ?? "", /not idempotent/i);
+    const addOutput = add.outputSchema as { properties?: Record<string, unknown>; required?: string[] };
+    assert.ok(addOutput.properties && "items" in addOutput.properties && "totalRupees" in addOutput.properties);
+    assert.ok(addOutput.required?.includes("remainingRupees"));
+
+    const view = tools.find(tool => tool.name === "view_cart")!;
+    assert.deepEqual(view.inputSchema.properties ?? {}, {});
+    assert.equal(view.inputSchema.additionalProperties, false);
+    const viewOutput = view.outputSchema as { properties?: Record<string, unknown> };
+    assert.ok(viewOutput.properties && "empty" in viewOutput.properties && "problem" in viewOutput.properties);
+
+    // Only the four catalogue and cart tools exist; the other four are not registered yet.
+    const unknown = (await client.callTool({ name: "preview_order", arguments: {} })) as ToolResult;
     assert.equal(unknown.isError, true);
     assert.match(textOf(unknown), /not found/i);
   });
@@ -166,6 +191,10 @@ test("tools/list exposes exactly the two read-only catalogue tools with strict s
   assert.equal(searchRestaurantsInputSchema.safeParse({ userId: "x" }).success, false);
   assert.equal(getMenuInputSchema.safeParse({ restaurantId: "R001", userId: "x" }).success, false);
   assert.equal(getMenuInputSchema.safeParse({ restaurantId: "R001" }).success, true);
+  assert.equal(addToCartInputSchema.safeParse({ dishId: "D0001", userId: "x" }).success, false);
+  assert.equal(viewCartInputSchema.safeParse({ userId: "x" }).success, false);
+  assert.equal(viewCartInputSchema.safeParse({}).success, true);
+  assert.equal(cartOutputSchema.safeParse({}).success, false);
 });
 
 test("search_restaurants returns saved-profile results with exact rupee prices and full counts", async () => {
@@ -494,11 +523,11 @@ test("personal and evaluation tokens each see only their own saved profile", asy
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_restaurants", arguments: {} } })
-  }), store, services)).status, 401);
+  }), store, servicesFor(store))).status, 401);
 
   const unauthClient = new Client({ name: "unauth", version: "1.0.0" });
   const unauthTransport = new StreamableHTTPClientTransport(mcpUrl, {
-    fetch: (input, init) => handleMcpRequest(new Request(input, init), store, services)
+    fetch: (input, init) => handleMcpRequest(new Request(input, init), store, servicesFor(store))
   });
   await assert.rejects(
     () => unauthClient.connect(unauthTransport),

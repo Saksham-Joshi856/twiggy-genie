@@ -2,7 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { AccountStore } from "../auth/store.ts";
 import { authenticateMcpRequest } from "./auth.ts";
 import { createMcpServer } from "./server.ts";
-import type { McpCatalogueServices } from "./tools.ts";
+import type { McpServices } from "./tools.ts";
 
 const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -101,7 +101,7 @@ async function closeQuietly(resource: { close(): Promise<void> }) {
 export async function handleMcpRequest(
   request: Request,
   store: AccountStore,
-  services: McpCatalogueServices
+  services: McpServices
 ): Promise<Response> {
   if (!isAllowedMcpOrigin(request)) {
     return jsonRpcError(403, -32000, "Forbidden: Origin not allowed.");
@@ -116,7 +116,7 @@ export async function handleMcpRequest(
     return jsonRpcError(405, -32000, "Method not allowed.", { Allow: "POST" });
   }
 
-  const server = createMcpServer(auth.identity.profile, services);
+  const server = createMcpServer(auth.identity, services);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true

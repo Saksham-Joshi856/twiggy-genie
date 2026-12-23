@@ -639,6 +639,74 @@ the remaining six tools and human review of Phase 3.3 remain pending.
 
 Proposed commit — `Register search_restaurants and get_menu MCP tools`
 
+## 23 Dec 2026 · Phase 3.4 · Cart MCP tools
+
+Freebuff implemented Phase 3.4. Phase 3.3 was committed as `3e975a5` before
+work started, with a clean tree. Exactly two more tools are registered on the
+request-scoped `/mcp` server: `add_to_cart` and `view_cart`. `tools/list` now
+returns exactly four tools. Both reuse the existing `runCart` service,
+`planCart`/`cartView`/`quoteCart` rules and Prisma cart tables; there is no
+MCP-specific cart. `handleMcpRequest` now passes the verified `Identity` to
+`createMcpServer`; cart tools receive only the token owner's `id` from the
+request-scoped closure and no tool accepts ownership, token, profile, price or
+restaurant fields.
+
+| File | Purpose |
+| --- | --- |
+| `src/mcp/tools.ts` | Add strict `add_to_cart` and `view_cart` input schemas, shared `cartOutputSchema`, cart summaries, safe errors and `registerCartTools` |
+| `src/mcp/server.ts` | Accept the authenticated `Identity` and register both catalogue and cart tools per request |
+| `src/mcp/handler.ts` | Pass the verified identity and extended services to the server |
+| `src/app/mcp/route.ts` | Bind `cart: runCart` beside the Prisma catalogue services |
+| `test/mcp-fixture.ts` | Add an in-memory `CartService` that runs the real `planCart` rules per authenticated user ID, plus per-store cart injection |
+| `test/mcp-cart-tools.test.ts` | Add 12 SDK-client tests for schemas, empty and populated carts, totals, repeat adds, budgets, approvals, guardrails, rollback, REST/MCP sharing, identity isolation, auth and safe failures |
+| `test/mcp-tools.test.ts`, `test/mcp-protocol.test.ts` | Expect four tools with their annotations, strict schemas and unregistered remaining tools |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document the four tools, contracts, mutation semantics, shared persistence, guardrails, checks, runtime result and remaining tools |
+
+`add_to_cart` takes a required `dishId`, quantity 1-100 (default 1), and
+optional tightening `budgetRupees`, `budgetMode`, `maxMinutes`, `diet` and
+`allergens`. It returns the updated cart with exact rupee strings, totals,
+remaining budget, ETA, confirmation count and any problem. Adding the same
+dish increments its quantity, so the tool is explicitly
+`idempotentHint: false`; `destructiveHint` is `false` because the operation is
+strictly additive. Rejected additions return `isError: true` with the existing
+commerce code and leave the persisted cart unchanged. `view_cart` has an empty
+strict input and returns the current `cartView` mapped to rupee strings;
+an empty cart is a successful result. Error results keep the `Error [CODE]:
+message` text format without `structuredContent` because the SDK client
+validates any present `structuredContent` against the success output schema.
+
+Corrections during development: test helper service parameters were typed as
+`McpCatalogueServices` so custom Prisma/failure services can still be wrapped
+with a per-store cart; the persistence test budget was raised to ₹2,000 after
+its repeat-add arithmetic correctly exceeded ₹1,000; and one transient Windows
+`npm test` run hit `spawn UNKNOWN`/OpenSSL resource errors under parallel test
+file spawning, after which `npm test` alone passed all 158 tests.
+
+Automated checks on Node 24.24.0: all 158 unit/API tests (12 new), 27 data
+tests, `npm run typecheck`, `npm run lint`, `npm run build` and
+`git diff --check` passed. `npm audit --omit=dev` still exits 1 with two high
+entries from the known `mysql2` advisory GHSA-f763-mv98-7rv9 through the Prisma
+CLI; no upgrade was made because the fix is the breaking `prisma@8.0.1`.
+
+Local runtime check: the development server ran on `127.0.0.1` using the
+development `.env` database (Next selected port 55976) and the check created
+one fresh evaluation account (Bengaluru, vegetarian, excludes peanut, ₹1000)
+without printing tokens. `initialize` returned 200 (`twiggy-genie` `0.1.0`),
+`notifications/initialized` returned 202, and `tools/list` returned exactly
+`search_restaurants`, `get_menu`, `add_to_cart` and `view_cart`.
+`view_cart` returned an empty cart; `search_restaurants` returned R085 and
+`get_menu` returned D2101 Masala Dosa at `272.00`; `add_to_cart` for D2101
+returned total `272.00`; `view_cart` returned the same persisted cart; and
+`GET /api/cart` with the same Bearer token returned version 1, D2101 quantity
+1 and `27200` paise. An `add_to_cart` call for unknown dish `D9999` returned
+`Error [NOT_FOUND]` with no structured content, and both the MCP and REST
+carts stayed unchanged. No preview or order was placed. The temporary check
+script was deleted. MCP Inspector, the live Vercel deployment, the remaining
+four tools (`preview_order`, `place_order`, `track_order`, `cancel_order`),
+Genie chat and human review remain pending.
+
+Proposed commit — `Add add_to_cart and view_cart MCP tools`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

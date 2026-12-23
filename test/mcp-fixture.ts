@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { emptyCart, planCart, type CartDish, type CartService, type Draft } from "../src/commerce/cart.ts";
 import type { MenuItem, Restaurant } from "../src/commerce/catalogue.ts";
 import type { Preferences } from "../src/commerce/preferences.ts";
 import {
@@ -13,7 +14,7 @@ import {
 import type { SearchCatalogue } from "../src/commerce/search.ts";
 import { handleAccount } from "../src/auth/handlers.ts";
 import type { AccountStore, Identity, Session, TokenInfo } from "../src/auth/store.ts";
-import type { McpCatalogueServices } from "../src/mcp/tools.ts";
+import type { McpCatalogueServices, McpServices } from "../src/mcp/tools.ts";
 
 type Shop = Omit<Restaurant, "hours" | "priceBand">;
 type Item = Omit<MenuItem, "rating">;
@@ -72,7 +73,10 @@ export const toolCatalogue: SearchCatalogue = {
 };
 
 /** Uses the real pure commerce services over an offline catalogue. */
-export function catalogueServices(catalogue: SearchCatalogue = toolCatalogue): McpCatalogueServices {
+export function catalogueServices(
+  catalogue: SearchCatalogue = toolCatalogue,
+  cart?: CartService
+): McpServices {
   return {
     async searchRestaurants(
       profile: Preferences,
@@ -83,8 +87,67 @@ export function catalogueServices(catalogue: SearchCatalogue = toolCatalogue): M
     },
     async getMenu(profile: Preferences, restaurantId: unknown): Promise<RestaurantMenuOutcome> {
       return findMenu(catalogue, profile, restaurantId);
-    }
+    },
+    // Protocol and auth tests never call cart tools. Cart tests inject a real
+    // in-memory cart through servicesFor/cartForStore.
+    cart: cart ?? (async () => { throw new Error("Cart service is not configured for this test"); })
   };
+}
+
+const storeCarts = new WeakMap<AccountStore, CartService>();
+
+// The in-memory cart runs the real planCart/cartView rules and stores one draft
+// per authenticated user ID, like the Prisma-backed runCart service.
+function createMemoryCart(
+  profiles: { get(userId: string): { profile: Preferences } | undefined },
+  catalogue = toolCatalogue
+): CartService {
+  const drafts = new Map<string, Draft>();
+  const dishes = new Map<string, CartDish>();
+  for (const item of catalogue.dishes.values()) {
+    const restaurant = catalogue.restaurants.get(item.restaurantId);
+    if (!restaurant) continue;
+    dishes.set(item.id, {
+      id: item.id,
+      name: item.name,
+      kind: item.kind,
+      restaurantId: item.restaurantId,
+      jainFriendly: item.jainFriendly,
+      allergens: item.allergens,
+      pricePaise: item.pricePaise,
+      prepMinutes: item.prepMinutes,
+      restaurant: {
+        id: restaurant.id,
+        name: restaurant.name,
+        city: restaurant.city,
+        open: restaurant.open,
+        lat: restaurant.lat,
+        lng: restaurant.lng
+      }
+    });
+  }
+  return async (userId, action, expectedVersion) => {
+    const profile = profiles.get(userId)?.profile;
+    if (!profile) throw new Error("Missing account preferences");
+    const current = drafts.get(userId) ?? emptyCart();
+    const candidate = action.type === "add" ? dishes.get(action.dishId) : undefined;
+    const { cart, error, next } = planCart(profile, current, action, candidate, expectedVersion);
+    if (next) drafts.set(userId, structuredClone(next));
+    return { cart, error };
+  };
+}
+
+export function cartForStore(store: AccountStore): CartService {
+  const cart = storeCarts.get(store);
+  if (!cart) throw new Error("Unknown memory store");
+  return cart;
+}
+
+export function servicesFor(
+  store: AccountStore,
+  catalogue: McpCatalogueServices = catalogueServices()
+): McpServices {
+  return { ...catalogue, cart: cartForStore(store) };
 }
 
 export function createMemoryStore() {
@@ -147,6 +210,7 @@ export function createMemoryStore() {
     }
   };
 
+  storeCarts.set(store, createMemoryCart(users));
   return { store, users, sessions };
 }
 

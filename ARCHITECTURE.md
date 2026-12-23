@@ -192,10 +192,15 @@ flowchart TD
     MCP --> Server["Request-scoped McpServer"]
     Server --> Tools["search_restaurants / get_menu (Phase 3.3)"]
     Tools --> Commerce["src/lib/restaurants.ts service"]
-    Server -. "Remaining six tools (planned)" .-> Commerce
+    Server --> CartTools["add_to_cart / view_cart (Phase 3.4)"]
+    CartTools --> Cart["runCart → planCart → quoteCart"]
     API["Commerce HTTP API"] --> Commerce
+    API --> Cart
     Commerce --> Rules["Food and cart rules"]
+    Cart --> Rules
     Commerce --> DB
+    Cart --> DB
+    Server -. "preview_order / place_order / track_order / cancel_order (planned)" .-> Commerce
 ```
 
 `src/app/mcp/route.ts` mounts `/mcp` on the Node.js runtime (`dynamic = "force-dynamic"`)
@@ -222,10 +227,11 @@ inside the same Next.js App Router project. Every request flows through:
    handles the JSON-RPC payload, enforces `Cache-Control: private, no-store`
    and `Vary: Authorization, Origin`, and closes both instances in `finally`.
 
-Phase 3.3 registers two read-only tools, `search_restaurants` and `get_menu`,
-on every request-scoped server. Phase 3.2 supplies the shared search and menu
-services that both tools call with the resolved `Identity` profile. The
-remaining commerce tools (`add_to_cart`, `view_cart`, `preview_order`,
+Phase 3.3 registers the read-only catalogue tools `search_restaurants` and
+`get_menu` on every request-scoped server. Phase 3.4 adds `add_to_cart` and
+`view_cart`, which reuse the same persisted cart service as `/api/cart`. Phase
+3.2 supplies the shared search and menu services called with the resolved
+`Identity` profile. The remaining commerce tools (`preview_order`,
 `place_order`, `track_order`, `cancel_order`) are not registered yet.
 
 ## Restaurant search and menu services (Phase 3.2)
@@ -309,9 +315,10 @@ flowchart TD
 `registerTool` calls, the `McpCatalogueServices` interface, the rupee
 formatter and the text summaries. `src/mcp/server.ts` registers the tools on
 the request-scoped `McpServer`. `src/mcp/handler.ts` passes the authenticated
-`Identity.profile` and the injected services to the server; there is no shared
-mutable user state. `src/app/mcp/route.ts` binds the Prisma-backed
-`searchRestaurants` and `getMenu` services from `src/lib/restaurants.ts`.
+`Identity` (trusted `id` and `profile`) and the injected services to the
+server; there is no shared mutable user state. `src/app/mcp/route.ts` binds
+the Prisma-backed `searchRestaurants` and `getMenu` services from
+`src/lib/restaurants.ts` and the cart service in Phase 3.4.
 
 - **Boundary validation.** Inputs use strict Zod objects, so unknown keys such
   as `userId` or `accountId` are rejected before a service call. Enums cover
@@ -338,6 +345,73 @@ mutable user state. `src/app/mcp/route.ts` binds the Prisma-backed
 - **Untrusted catalogue text.** Restaurant and dish names come from validated
   structured catalogue fields. Descriptions are never read. Tool descriptions
   tell clients to treat returned text as data, not instructions.
+
+## Cart MCP tools (Phase 3.4)
+
+```mermaid
+flowchart TD
+    Req["POST /mcp with Bearer token"] --> Handler["handleMcpRequest"]
+    Handler --> Identity["Authenticated Identity (id + profile)"]
+    Identity --> Server["Fresh McpServer per request"]
+    Server --> Add["add_to_cart"]
+    Server --> View["view_cart"]
+    Add --> Service["services.cart = runCart (src/lib/cart.ts)"]
+    View --> Service
+    Service --> Plan["planCart / cartView / quoteCart"]
+    Plan --> DB[("Postgres cart and cart_items")]
+    REST["/api/cart handlers"] --> Service
+```
+
+`src/mcp/tools.ts` adds strict Zod input schemas for `add_to_cart` and
+`view_cart`, one shared `cartOutputSchema`, the `McpCartServices`/
+`McpServices` interfaces and the cart text summaries. `src/mcp/server.ts`
+passes the authenticated `Identity` to `registerCartTools`, which calls the
+injected `CartService` with `identity.id` only. `src/mcp/handler.ts` no longer
+passes only the profile; it passes the verified identity plus services.
+`src/app/mcp/route.ts` binds `cart: runCart` from `src/lib/cart.ts`, so the
+website REST cart and the MCP cart share one persisted draft per user.
+
+- **Trusted identity only.** Tool arguments reject `userId`, `accountId`,
+  tokens, saved profiles, prices and restaurant data. `runCart` re-reads the
+  saved profile in the database transaction and rechecks every rule with the
+  real dish and restaurant rows. Personal and evaluation tokens, expiry,
+  revocation, Origin checks and private no-store headers are unchanged.
+- **Shared commerce rules.** `add_to_cart` converts optional rupee request
+  limits once with `parseCartLimits` (strict `under` vs inclusive `upTo`),
+  then calls the existing add action. `planCart` merges tighter limits,
+  checks diet, declared allergens, missing allergen data, city, open status,
+  one restaurant per cart, budget, ETA and quantity, and returns the current
+  snapshot with no write instruction on rejection. `runCart` writes only when
+  `planCart` returns a next draft, inside the existing owner-locked
+  transaction. `quoteCart` calculates totals, ETA and the confirmation count
+  (2 above ₹2,000). `view_cart` calls the read action and maps `cartView`.
+- **Mutation semantics.** Adding the same dish increments its quantity; it
+  never sets an absolute quantity. `add_to_cart` therefore declares
+  `readOnlyHint: false`, `destructiveHint: false` (strictly additive),
+  `idempotentHint: false` and `openWorldHint: false`. `view_cart` is read-only
+  and idempotent. Neither tool creates an order, preview or confirmation and
+  neither clears a cart on a rejected restaurant change.
+- **Currency and output.** Internal cart values stay in integer paise. The
+  MCP boundary maps `totalPaise`, `unitPaise`, `linePaise`, `budgetPaise` and
+  `remainingPaise` to exact two-decimal INR strings; `remainingRupees` is
+  signed when a profile change makes the cart exceed budget. No taxes, fees,
+  discounts or delivery charges are added. An empty cart is a successful
+  output, not an error.
+- **Failure format.** Expected rejections keep the commerce error codes and
+  return `isError: true` with `Error [CODE]: reason ... The saved cart was not
+  changed.` text and no `structuredContent`, because the SDK validates any
+  present `structuredContent` against the success output schema. Unexpected
+  service or mapping failures return safe `CART_UNAVAILABLE` text without
+  database details, tokens, paths or stack traces.
+- **Checks.** 12 new SDK-client tests in `test/mcp-cart-tools.test.ts` use the
+  real pure cart rules through an in-memory store and cover the full tool
+  contract, guardrails, rollback, REST/MCP sharing, identity isolation and
+  safe failures. `npm test` passes 158 tests and `npm run test:data` passes
+  27; typecheck, lint, build and `git diff --check` pass. A local runtime check
+  against the development database verified four tools, adding D2101 at
+  `272.00`, the same version and total through `/api/cart`, and an unchanged
+  cart after an invalid dish. MCP Inspector, live deployment and human review
+  remain pending.
 
 ## Database design prepared in Phase 1B.2
 
