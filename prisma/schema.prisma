@@ -209,6 +209,7 @@ model Order {
   deliveryCity     String
   deliveryAddress  String
   etaMinutes       Int
+  simulationSpeed  Int          @default(1)
   status           OrderStatus  @default(PLACED)
   placedAt         DateTime     @default(now()) @db.Timestamptz(3)
   acceptedAt       DateTime?    @db.Timestamptz(3)

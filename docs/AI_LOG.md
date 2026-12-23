@@ -328,6 +328,65 @@ tests from personal review. Never record credentials or real user data.
 | `docs/EXECUTION.md` | Record the review checkpoint |
 | `docs/AI_LOG.md` | Record local tests and the Windows and development Neon checks |
 
+## 23 Dec 2026 · Phase 2.5 · Order progress and cancellation
+
+Saksham pushed checkout in `12e0ae9`. Codex added elapsed-time tracking
+and a signed-in order drawer. The brief specifies the five delivery states.
+The 10%, 30% and 70% intermediate milestones, preparation cutoff and
+default 1× speed are project choices. A stored multiplier keeps active
+orders on the same schedule across deployments.
+
+| File | Purpose |
+| --- | --- |
+| `.env.example` | Document the optional server speed |
+| `prisma/schema.prisma` | Store the multiplier on each order |
+| `prisma/migrations/20261223090000_order_speed/migration.sql` | Set existing rows to 1× and constrain the range |
+| `src/lib/checkout.ts` | Record speed at placement |
+| `src/commerce/orders.ts` | Calculate deadlines, timeline, final states and cancellation eligibility |
+| `src/lib/orders.ts` | Lock owner-scoped rows, read the database clock and persist progress |
+| `src/app/api/orders/tracking.ts` | Validate sessions, origin, inputs and responses |
+| `src/app/api/orders/route.ts` | List recent orders |
+| `src/app/api/orders/[orderId]/route.ts` | Read a single order |
+| `src/app/api/orders/[orderId]/cancel/route.ts` | Accept confirmed cancellations |
+| `src/app/cart.tsx` | Reset the order drawer with the account session |
+| `src/app/checkout.tsx` | Open tracking from the receipt |
+| `src/app/site-header.tsx` | Open history for signed-in users |
+| `src/app/symbols.tsx` | Add a receipt icon |
+| `src/app/orders.tsx` | Render pages, refresh active orders and ask before cancelling |
+| `src/app/orders.css` | Style the timeline, history and compact navigation |
+| `test/orders.test.ts` | Exercise clock boundaries and final states |
+| `test/account.test.ts` | Test authentication, input rejection and error handling |
+| `scripts/verify-orders.ts` | Check isolation and concurrent cancellation on localhost |
+| `README.md` | Document the API, timing and local checks |
+| `ARCHITECTURE.md` | Describe status transitions, locking and trade-offs |
+| `docs/EXECUTION.md` | Mark development verification pending |
+| `docs/AI_LOG.md` | Record checks and review scope |
+
+Codex ran 95 unit/API and 27 data tests, Prisma validation and generation,
+typecheck, lint and the production build. All passed. The development
+server returned 200 for the homepage and 401 for unauthenticated order
+reads. A disposable PostgreSQL database accepted all six migrations.
+A second deploy had no pending work. The local production server passed
+`verify-orders.ts`, restart, overdue milestones, a late cancellation
+and a two-page history test. Chromium checked both cancellation choices,
+reload and automatic updates through delivery, including a 320 px viewport.
+
+Two local test assumptions needed correction. Moving placement timestamps
+changed which order was oldest. Also, an initial accelerated run left
+three seconds in preparation before a four-second poll. Codex adjusted
+the test timestamps and reran both checks. Very short stages can appear
+between polls. Their timestamps stay visible in the timeline.
+
+Saksham applied the sixth migration, regenerated Prisma Client and checked
+both connections and the full 120-restaurant catalogue on development Neon.
+On Windows all 122 tests, lint, typecheck, build and the order verification
+script passed. The browser showed the 10× delivery milestones at 0, 9, 27,
+63 and 90 seconds for Dal Makhani. Two accounts had separate order histories.
+Cancellation was verified by the API script and the automated browser test.
+Public deployment and live verification remain pending.
+
+Proposed commit — `Show order history and allow cancellation before preparation`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { CartView } from "../commerce/cart";
 import { allergenLabels, dietLabels } from "../commerce/preferences";
 import { useAccount } from "./account";
+import { OrdersProvider } from "./orders";
 import { Checkout } from "./checkout";
 import { Icon } from "./symbols";
 import "./cart.css";
@@ -37,7 +38,9 @@ const money = (paise: number) => rupees.format(paise / 100);
 export function CartProvider({ children }: { children: ReactNode }) {
   const { user } = useAccount();
   // Discard old items, errors and in-flight reads on a profile or session change.
-  return <CartSession key={JSON.stringify([user?.viewKey, user?.profile])}>{children}</CartSession>;
+  return <OrdersProvider key={JSON.stringify([user?.viewKey, user?.profile])}>
+    <CartSession>{children}</CartSession>
+  </OrdersProvider>;
 }
 
 function CartSession({ children }: { children: ReactNode }) {

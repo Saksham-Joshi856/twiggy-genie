@@ -2,7 +2,7 @@
 
 Search the official Twiggy Genie v1 menu from a local Next.js application.
 Six-city search filters dishes by diet, declared allergens, budget, spice
-and estimated delivery time. Signed-in users can save a cart and place a simulated order.
+and estimated delivery time. Signed-in users can save a cart, place a simulated order and track it.
 
 ## Run the application
 
@@ -11,7 +11,7 @@ The password code uses Node's built-in async Argon2id. Prisma 7.10.1 warns on
 Node 26. From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
-check that your development database has all five migrations applied.
+check that your development database has all six migrations applied.
 
 ```sh
 npm ci
@@ -111,17 +111,17 @@ that branch and the same database. Check the branch in Neon before running
 any writes. Matching hostnames alone cannot identify production. Inspect
 the target schema in Neon and run `npx prisma migrate status` to review
 pending migrations.
-For a fresh database expect five migrations, in order.
+For a fresh database expect six migrations, in order.
 
 1. `20261221124032_init_commerce`
 2. [`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql)
 3. [`20261222164000_profile_delivery_limit`](prisma/migrations/20261222164000_profile_delivery_limit/migration.sql)
 4. [`20261222180000_cart_limits`](prisma/migrations/20261222180000_cart_limits/migration.sql)
 5. [`20261223080000_checkout`](prisma/migrations/20261223080000_checkout/migration.sql)
+6. [`20261223090000_order_speed`](prisma/migrations/20261223090000_order_speed/migration.sql)
 
-On a branch with cart limits applied, only the fifth migration should be
-pending. It adds preview snapshots, an owner-scoped retry key digest and
-a second approval ID. It leaves existing carts and orders intact.
+On a branch with checkout applied, only the sixth migration should be
+pending. It adds the simulation speed to orders. Existing rows receive 1×.
 
 Stop on unexpected objects or migrations. Prisma deploy applies **all**
 pending migrations. Stop the old app before migrating so it cannot write a
@@ -200,7 +200,7 @@ enter real details or reuse either password elsewhere.
 | Aarav | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, exclude peanut, ₹300 |
 | Meera | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, exclude dairy, ₹500 |
 
-Run the following after applying all five schema migrations. It reads the
+Run the following after applying all six schema migrations. It reads the
 connection settings and prints the endpoint ID and database without
 connecting to the database.
 
@@ -364,7 +364,7 @@ refresh the cart before retrying an add.
 ### Check against a local development server
 
 Confirm the app points to a disposable or development database with the
-five migrations and v1 catalogue. With Next running on port 3001, run
+six migrations and v1 catalogue. With Next running on port 3001, run
 `node scripts/verify-cart.ts 3001` in a second terminal. This creates two
 fresh evaluation users and leaves them in that database. The script checks
 unsafe dishes, ETA, parallel adds, isolation, stale changes, edits, clear
@@ -427,13 +427,74 @@ or reload. A new checkout after a reload requires a fresh review.
 
 ### Local checkout test
 
-With the five migrations and official catalogue in a development database,
+With the six migrations and official catalogue in a development database,
 start the app on port 3001 and run `node scripts/verify-checkout.ts 3001`
 in another terminal. Each successful run creates two evaluation accounts
 and two simulated orders in that database. It checks missing approval,
 owner isolation, stale carts, simultaneous retries, key conflicts and a
 ₹2,176 order that needs two approvals. It leaves a fresh dish in one
 evaluation cart to prove a repeated checkout cannot erase a later cart.
+
+## Track or cancel a simulated order
+
+Choose **Track order** on the receipt or **Orders** in the header after
+signing in. On small screens, use the receipt icon next to the cart.
+The history lists ten orders at a time. Open a row to see items, total,
+order ID and the delivery timeline in IST. The detail drawer checks active
+orders again four seconds after each response. Reopening it also works
+after a refresh or server restart.
+
+The default speed is 1×. For a faster local demo, set
+`ORDER_SIMULATION_SPEED=10` in the server's .env file, restart Next and
+place a **new** order. Valid speeds are whole numbers from 1 to 300.
+Missing or invalid values use 1×. Checkout stores the speed with the order.
+A change to this setting leaves existing orders alone. Prices, menu ETA
+and delivery preference checks always use the original estimate.
+
+| Stage | Share of ETA elapsed | Example with a 15-minute ETA at 10× |
+| --- | ---: | ---: |
+| PLACED | 0% | Immediately |
+| ACCEPTED | 10% | 9 seconds |
+| PREPARING | 30% | 27 seconds |
+| OUT_FOR_DELIVERY | 70% | 63 seconds |
+| DELIVERED | 100% | 90 seconds |
+
+**Cancel order** asks for confirmation. You can still keep the order at
+this point. Cancellation closes when preparation starts. A cancelled
+order stays in history with only the steps it reached. Items do not
+return to the cart. All deliveries are simulated.
+
+### Order API
+
+Use an authenticated browser session or a bearer token. Browser writes
+require the page origin. Responses are private and bypass shared caches.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/orders` | Newest first, with `orders` and `next`. If present, use `?before=<next>` for the older page |
+| `GET /api/orders/<orderId>` | `order` with status, ISO timeline, item snapshots, total in paise, speed, projected delivery and `canCancel` |
+| `POST /api/orders/<orderId>/cancel` | Send JSON `{"confirmed":true}`. Returns the cancelled order. Repeating it keeps the same timestamp |
+
+Use the full order UUID from checkout. Unknown fields and malformed IDs
+return 400. Invalid credentials return 401. An invalid browser origin on
+a write returns 403. Missing and other users' orders or cursors share
+the same 404 response. A late cancellation returns 409 with the current
+order. If a request fails, read the order again to check its status.
+
+PostgreSQL catches up when an order is read or cancellation is requested.
+A direct SQL query can show the last saved state until an API read.
+An old order can reach delivered on its first read, with all intermediate
+timestamps recorded.
+
+### Local tracking test
+
+Use a seeded development database with six migrations, the default speed
+and the local app on port 3001. Run `node scripts/verify-orders.ts 3001`
+in a second terminal. A successful run creates two evaluation accounts
+and two simulated orders, cancels one twice concurrently and checks
+the saved result, owner isolation and pagination. It leaves those records
+in the configured database. The time boundary tests in `npm test` use a
+controlled clock and require no database or waits.
 
 ## Search API
 
@@ -557,9 +618,10 @@ does not run an AI agent, change a cart or place an order.
   and read-only verification against the original files.
 - Implemented — registration, sign-in, profile reads and edits, saved delivery limits, sign-out, personal tokens and evaluation tokens.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
-- Checkout — itemized previews, approval checks, retry protection and simulated orders in `PLACED`.
-- Pending — restaurant and menu endpoints, MCP tools, chat, cancellation,
-  tracking, deployment and evaluation against the supplied intents.
+- Checkout — itemized previews, approval checks, retry protection and simulated orders.
+- Orders — history, progress, cancellation and a configurable simulation speed.
+- Pending — restaurant and menu endpoints, MCP tools, chat, deployment
+  and evaluation against the supplied intents.
 
 The two demo accounts require an explicit seed on each target database.
 Public deployment and end-to-end agent scores are pending. See [the design](ARCHITECTURE.md) for assumptions.
@@ -660,3 +722,15 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   order recorded one approval and the ₹2,176 order recorded two. Both
   previews were consumed. No preview ID appeared on multiple orders.
   Public deployment and verification are pending.
+- 23 Dec 2026 — Codex added order history, delivery progress and cancellation.
+  All 95 unit/API and 27 catalogue checks, lint, typecheck and build passed.
+  Local PostgreSQL and Chromium checks covered concurrent cancellation,
+  isolation, restart, pagination and mobile updates through delivery.
+  Windows and development Neon verification are pending for this step.
+- 23 Dec 2026 — Saksham applied migration six on development Neon.
+  On Windows, 95 unit/API and 27 data tests, lint, typecheck and build
+  passed. Both database connections and all 3,000 catalogue records
+  verified. The local order script passed, including concurrent cancellation
+  and owner isolation. In the browser a ₹272 Dal Makhani order progressed
+  through all five stages in 90 seconds at 10×. Saksham confirmed that
+  two accounts showed separate order histories.

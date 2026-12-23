@@ -1,3 +1,5 @@
+import { handleTracking } from "../src/app/api/orders/tracking.ts";
+import type { TrackingService } from "../src/commerce/orders.ts";
 import { handleCheckout } from "../src/app/api/orders/handler.ts";
 import { failure, type CheckoutService } from "../src/commerce/checkout.ts";
 import { handleCart } from "../src/app/api/cart/handler.ts";
@@ -557,5 +559,43 @@ test("checkout passes only the resolved bearer owner and returns private respons
     return failure("STALE_PREVIEW", "Review the new cart.");
   });
   assert.equal(res.status, 409);
+  assert.match(res.headers.get("cache-control")!, /no-store/);
+});
+
+test("tracking requires a valid owner and rejects spoofed status, time and cursor fields", async () => {
+  const { store } = memory();
+  const session = await browser(store, "history@example.test");
+  const id = randomUUID();
+  const run: TrackingService = async () => { throw new Error("Private order details"); };
+  const get = (query: string, headers: Record<string,string> = session) =>
+    new Request(origin + "/api/orders" + query, { headers });
+  assert.equal((await handleTracking(get("", {}), store, run)).status, 401);
+  assert.equal((await handleTracking(get("", { ...session, "x-twiggy-view": "old" }), store, run, id)).status, 401);
+  for (const query of ["?userId=0", "?before=", "?before=bad", "?before=" + id + "&before=" + id, "?speed=2"]) {
+    assert.equal((await handleTracking(get(query), store, run)).status, 400);
+  }
+  assert.equal((await handleTracking(get(""), store, run, "invalid")).status, 400);
+  const res = await handleTracking(get(""), store, run, id);
+  assert.equal(res.status, 503);
+  assert.doesNotMatch(await res.text(), /Private order/);
+  for (const fields of [{}, { confirmed: "true" }, { confirmed: false }, { confirmed: true, status: "PLACED" },
+    { confirmed: true, now: 0 }, { confirmed: true, userId: "other" }]) {
+    assert.equal((await handleTracking(request(fields, session), store, run, id)).status, 400);
+  }
+  const foreign = request({ confirmed: true }, { ...session, origin: "https://other.test" });
+  assert.equal((await handleTracking(foreign, store, run, id)).status, 403);
+});
+
+test("bearer cancellation uses the resolved identity and hides other owners' orders", async () => {
+  const { store } = memory();
+  const { token } = await (await handleAccount(request(profile), "eval", store)).json();
+  const id = randomUUID();
+  const req = request({ confirmed: true }, { authorization: "Bearer " + token });
+  const res = await handleTracking(req, store, async (owner, action) => {
+    assert.equal(owner, "0");
+    assert.deepEqual(action, { type: "cancel", id });
+    return null;
+  }, id);
+  assert.equal(res.status, 404);
   assert.match(res.headers.get("cache-control")!, /no-store/);
 });

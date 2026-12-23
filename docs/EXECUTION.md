@@ -4,10 +4,11 @@ Use IST for all dates. The [challenge contract](BRIEF.md) controls the
 endpoint names, order states and grading criteria. The implementation
 guide controls the sequence below. Stop for review at every working step.
 
-**Current checkpoint · 23 Dec.** Phase 2.4 passed the Windows tests and
-checkout checks on development Neon. Saksham verified both approval paths
-and checked the stored orders. Phase 2.5 covers tracking and cancellation.
-Public deployment and live verification are pending.
+**Current checkpoint · 23 Dec.** Phase 2.5 passed on Windows and
+development Neon. Saksham verified the five delivery timestamps and
+separate order histories. The API checks covered concurrent cancellation.
+Phase 2.6 starts with production database preparation. Public deployment
+and live verification are pending.
 A checked box means the acceptance check passed and the owner reviewed it.
 
 ## 22 Dec · Commerce API and first live order
@@ -35,7 +36,7 @@ A checked box means the acceptance check passed and the owner reviewed it.
   Enforce explicit approval and a second approval above ₹2,000. Recheck
   current safety and availability. Scope idempotency keys to the customer.
   Test stale previews, expiration, concurrency and safe retries.
-- [ ] **5. Order simulator.** Calculate status from elapsed time and ETA on
+- [x] **5. Order simulator.** Calculate status from elapsed time and ETA on
   reads, persist changes and return the timestamp timeline. Include ACCEPTED.
   Support cancellation and test terminal states, ownership and a configurable
   speed multiplier. Document any new setting in .env.example.

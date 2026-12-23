@@ -361,9 +361,43 @@ place an order. The drawer keeps credentials in memory and loses retry
 context on reload. Expired previews currently remain in the database.
 A retention job should preserve the previews referenced by receipts.
 
-The next phase implements status transitions from `PLACED` through
-`ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`, plus the
-`CANCELLED` path. Write the matching terminal timestamp with its status.
+### Tracking and cancellation
+
+```mermaid
+stateDiagram-v2
+  [*] --> PLACED
+  PLACED --> ACCEPTED: 10% elapsed
+  ACCEPTED --> PREPARING: 30% elapsed
+  PREPARING --> OUT_FOR_DELIVERY: 70% elapsed
+  OUT_FOR_DELIVERY --> DELIVERED: 100% elapsed
+  PLACED --> CANCELLED: confirmed
+  ACCEPTED --> CANCELLED: confirmed
+  CANCELLED --> [*]
+  DELIVERED --> [*]
+```
+
+The stage percentages and the preparation cutoff are simulator policy.
+Checkout snapshots the server's speed multiplier with the order. Existing
+rows default to real time. `src/commerce/orders.ts` computes each deadline
+from the original placement, ETA and speed, rounding fractional milliseconds
+up. A late read fills every missed timestamp. Terminal states remain final.
+
+History, tracking and cancellation all call `runTracking`. It filters by
+the authenticated owner, locks matching rows in a consistent order and
+then samples the PostgreSQL clock. The transaction applies elapsed
+milestones before evaluating cancellation. A late request commits the
+updated progress and the HTTP adapter returns 409. Overlapping cancels
+see the same final timestamp. A read within an unchanged stage skips the
+update. The transaction never touches a cart or spends a second approval.
+
+History uses a cursor on placement time and UUID, with one extra row to
+detect another page. A cursor must belong to the caller. The API returns
+the current restaurant name, saved order lines and city. It omits the
+street address, owner and preview IDs. Each detail view polls only while
+open and active. Switching views or sessions aborts outstanding reads.
+Database locks serialize concurrent reads of the same order. The benefit
+is one policy for reads and cancellation without a background worker.
+The trade-off is that raw database status can lag until the next read.
 
 ## Decisions and assumptions
 
@@ -384,7 +418,7 @@ The next phase implements status transitions from `PLACED` through
   require a separate second approval. Consume the preview and create the
   order in one transaction so two simultaneous retries cannot buy twice.
 - For the simulator, derive progress from the stored placement time and a
-  testable clock. Cancellation overrides progress. This avoids depending on a
+  testable clock. Cancellation is final once accepted. This avoids depending on a
   timer surviving a deployment or restart.
 
 ## Cases to cover in the agent evaluation

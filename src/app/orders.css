@@ -1,0 +1,45 @@
+.orders-open {
+  background: transparent; color: #913c08; min-height: 42px; font-size: 14px;
+  font-weight: 700; display: inline-flex; gap: 5px; align-items: center; cursor: pointer;
+}
+.orders-open:hover { text-decoration: underline; }
+.orders { overflow-wrap: anywhere; }
+.orders h2:focus { outline: none; }
+.orders .cart-top button { flex-shrink: 0; }
+.order-card {
+  width: 100%; padding: 16px 0; text-align: left; display: grid; gap: 8px;
+  border-bottom: 1px solid #eee2d3; color: #605246; font-size: 14px;
+}
+.order-ref { color: #923d09; font-weight: 650; font-size: 13px; }
+.order-card .cart-row:first-child { color: #29221b; font-size: 16px; }
+.order-card .cart-row:last-child { font-size: 13px; }
+.order-card .cart-row:last-child strong { color: #903b05; text-align: right; }
+.order-card:hover, .order-card:focus-visible { background: #fff4e6; }
+.order-summary { margin: 6px 0 12px; padding: 18px; border-radius: 16px; background: #fff0da; color: #73340b; }
+.order-summary h3 { font-size: 24px; font-weight: 750; margin: 5px 0; }
+.order-steps { margin: 16px 0 4px; }
+.orders .order-steps li {
+  position: relative; border: none; display: flex; align-items: center; justify-content: space-between;
+  color: #74685e; padding: 11px 0 11px 28px; gap: 8px;
+}
+.order-steps li::before, .order-steps li::after {
+  content: ""; position: absolute; left: 7px; background: #dccfc1;
+}
+.order-steps li::before { width: 2px; height: 100%; bottom: 50%; }
+.order-steps li:first-child::before { display: none; }
+.order-steps li::after { z-index: 1; width: 12px; height: 12px; border-radius: 50%; left: 2px; box-shadow: 0 0 0 3px #fffdf9; }
+.orders li[data-reached=true] { color: #216745; }
+.order-steps li[data-reached=true]::before, .order-steps li[data-reached=true]::after { background: #2c7955; }
+.orders li[aria-current=step] { font-weight: 750; color: #933c07; }
+.order-steps li[aria-current=step]::after { background: #c04f09; box-shadow: 0 0 0 4px #ffe4cd; }
+.order-steps time { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 1080px) { .site-header:has(.orders-open) .main-nav { display: none; } }
+@media (max-width: 620px) {
+  .site-header .account-tools .location-pill { display: none; }
+  .orders-open { width: 38px; justify-content: center; }
+  .orders-open span { display: none; }
+}
+@media (max-width: 390px) {
+  .site-header:has(.orders-open) .brand-mark { display: none; }
+  .site-header .account-tools:has(.orders-open) { gap: 5px; }
+}

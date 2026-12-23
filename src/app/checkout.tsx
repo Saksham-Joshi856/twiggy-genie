@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Approval, CheckoutResult, Preview, Receipt } from "../commerce/checkout";
 import { useAccount } from "./account";
+import { useOrders } from "./orders";
 import { Icon } from "./symbols";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -30,6 +31,7 @@ type Props = {
 };
 
 export function Checkout({ version, viewKey, back, close, placed }: Props) {
+  const orders = useOrders();
   const { expire } = useAccount();
   const [preview, setPreview] = useState<Preview>();
   const [receipt, setReceipt] = useState<Receipt>();
@@ -111,7 +113,11 @@ export function Checkout({ version, viewKey, back, close, placed }: Props) {
         <p>{receipt.deliveryAddress} · {receipt.deliveryCity}</p>
         <small>Order ID</small><code>{receipt.id}</code>
       </div>
-      <button className="account-toggle cart-continue" onClick={close}>Done</button>
+      <button className="account-toggle cart-continue" onClick={() => {
+        close();
+        orders(receipt.id);
+      }}>Track order</button>
+      <button className="cart-link" onClick={close}>Done</button>
     </> : <>
       {!preview && !error && <p role="status">Checking items and delivery…</p>}
       {error && <p role="alert">{error}</p>}

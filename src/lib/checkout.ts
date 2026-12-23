@@ -1,4 +1,5 @@
 import "server-only";
+import { simulationSpeed } from "../commerce/orders.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { digest } from "../auth/credentials.ts";
 import { destinations } from "../commerce/preferences.ts";
@@ -118,6 +119,7 @@ async function place(tx: Transaction, userId: string, action: Approval): Promise
     data: {
       userId, previewId: saved.id, restaurantId: summary.restaurant.id, totalPaise: summary.totalPaise,
       deliveryCity: summary.deliveryCity, deliveryAddress: summary.deliveryAddress, etaMinutes: summary.etaMinutes,
+      simulationSpeed: simulationSpeed(process.env.ORDER_SIMULATION_SPEED),
       placedAt: used.consumedAt, items: { create: lines }
     },
     select: receipt

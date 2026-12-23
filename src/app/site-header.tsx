@@ -1,12 +1,14 @@
 "use client";
 
 import { useAccount } from "./account";
+import { useOrders } from "./orders";
 import { useCart } from "./cart";
 import Link from "next/link";
 import { Icon } from "./symbols";
 
 export function SiteHeader() {
   const { user, city, ready, open } = useAccount();
+  const orders = useOrders();
   const cart = useCart();
   return (
     <header className="site-header">
@@ -26,6 +28,8 @@ export function SiteHeader() {
             <span><strong>{city}</strong><small>Browse dishes</small></span>
             <Icon name="down" size={15} />
           </a>
+          {user && <button type="button" className="orders-open" aria-label="Your orders"
+            onClick={() => orders()}><Icon name="orders" size={20} /><span>Orders</span></button>}
           <button type="button" className="cart-open" onClick={cart.show} disabled={!ready}
             aria-label={user ? "Open cart, " + cart.count + " items" : "Sign in to view cart"}>
             <Icon name="cart" size={21} />
