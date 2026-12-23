@@ -562,6 +562,83 @@ pending.
 
 Proposed commit — `Add saved-profile restaurant and menu services`
 
+## 23 Dec 2026 · Phase 3.3 · Catalogue MCP tool registration
+
+Freebuff implemented Phase 3.3. Phase 3.2 was committed as `fd93b81` before
+work started. Exactly two read-only tools are registered on the request-scoped
+`/mcp` server: `search_restaurants` and `get_menu`. The brief names the tools
+and purposes only, so the input and output contract is this project's choice
+and is documented in `README.md`. It follows the Phase 3.2 service contract and
+keeps the `under` / `upTo` budget spelling. `zod@4.6.7` was already installed
+through the MCP SDK; it is now a direct dependency so the tool code can import
+it.
+
+| File | Purpose |
+| --- | --- |
+| `package.json`, `package-lock.json` | Declare `zod@4.6.7` as a direct dependency |
+| `src/mcp/tools.ts` | Define strict Zod input and output schemas, register the two SDK tools, format rupee strings, enforce the 10-dish cap, paginate and return safe tool errors |
+| `src/mcp/server.ts` | Bind the request-scoped `McpServer` to the authenticated profile and injected catalogue services |
+| `src/mcp/handler.ts` | Require catalogue services and pass `auth.identity.profile` with no shared user state |
+| `src/app/mcp/route.ts` | Wire the Prisma-backed `searchRestaurants` and `getMenu` services lazily per call |
+| `test/mcp-tools.test.ts` | Add 11 SDK-client tests for discovery, schemas, successful search and menu, profile limits and bypass attempts, input rejection, service errors, empty results, pagination, the 10-dish cap, identity isolation, token kinds and safe database failures |
+| `test/mcp-protocol.test.ts` | Expect exactly the two tools with output schemas and pass services through the handler |
+| `test/mcp-auth.test.ts` | Pass catalogue services to the handler and keep authentication coverage unchanged |
+| `test/mcp-fixture.ts` | Share an in-memory account store and an offline catalogue that runs the real pure commerce services |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document tool contracts, examples, limits, security, checks, local runtime result and pending work |
+
+Both tools use `registerTool` with strict Zod objects, so unknown fields such
+as `userId`, `accountId`, access tokens and saved profiles are rejected before
+a service call. The profile comes only from the Bearer token. Successful
+calls return a short text summary and `structuredContent` matching the
+declared output schema. Output money is an exact two-decimal INR rupee string
+(`priceRupees`, `totalRupees`); internal paise are never exposed. Expected
+service failures and unexpected service exceptions return `isError: true`
+with fixed safe `Error [CODE]: message` text. Error results have no
+`structuredContent`, because the SDK client validates any present
+`structuredContent` against the success output schema. Empty results stay
+successful with zero counts.
+
+A search response returns at most 10 dishes across all restaurants.
+`dishesPerRestaurant` is capped at `max(1, floor(10 / limit))` and
+`dishLimit.dishesTruncated` reports any reduction. Per-restaurant
+`eligibleDishCount`, `returnedDishCount`, `omittedDishCount`, full totals and
+`pagination.nextOffset`/`hasMore` keep every omission explicit. `get_menu`
+pages eligible dishes with `limit` 1-10 and `offset` while keeping full
+`menuSize` and `eligibleDishCount`. Saved diet and declared allergens apply to
+both tools; `get_menu` does not apply budget or delivery limits and neither
+tool claims checkout eligibility.
+
+Test expectations corrected during development: the diet enum order in the
+schema test, the default search returned 7 dishes (2 + 3 + 2) rather than 9,
+and the Prisma-backed menu read ran once per call. `declaredAllergens` is
+typed as an exact string array at the MCP boundary because the Phase 3.2
+service returns the validated catalogue tags without narrowing the type;
+catalogue rows already fail closed in `mapMenus` if a tag is not official.
+
+Automated checks on Node 24.24.0: all 146 unit/API tests (11 new), 27 data
+tests, Prisma route typegen and TypeScript, ESLint, the production build and
+`git diff --check` passed. `npm audit --omit=dev` still exits 1 with two high
+entries for the known `mysql2` advisory GHSA-f763-mv98-7rv9 through the Prisma
+CLI; no upgrade was made because the fix is the breaking `prisma@8.0.1` and
+the runtime uses PostgreSQL through the Neon adapter.
+
+Local runtime check: a second dev server on port 3011 exited because Next
+found the existing local development server on `127.0.0.1:3000`. The check
+ran against that server and the development database in `.env` without
+printing secrets. It used a fresh evaluation account (Bengaluru, vegetarian,
+excludes peanut, ₹300). `/mcp` `initialize` returned 200 with `twiggy-genie`
+`0.1.0`, `notifications/initialized` returned 202, and `tools/list` returned
+exactly `search_restaurants` and `get_menu` with output schemas.
+`search_restaurants` with `{}` returned city Bengaluru, 18 restaurants, 209
+eligible dishes, 9 returned dishes and first restaurant R085 at `272.00`.
+`get_menu` for R085 returned Sweet Corner 85 with `menuSize` 25,
+`eligibleDishCount` 20, 10 returned dishes and first dish D2101 at `272.00`.
+The check created one evaluation account in the development database. No
+production credentials were used. MCP Inspector, the live Vercel deployment,
+the remaining six tools and human review of Phase 3.3 remain pending.
+
+Proposed commit — `Register search_restaurants and get_menu MCP tools`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

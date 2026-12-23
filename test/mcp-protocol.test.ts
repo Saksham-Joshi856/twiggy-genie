@@ -8,6 +8,7 @@ import { handleAccount } from "../src/auth/handlers.ts";
 import type { AccountStore, Identity, Session, TokenInfo } from "../src/auth/store.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION } from "../src/mcp/server.ts";
+import { catalogueServices } from "./mcp-fixture.ts";
 
 function createMemoryStore() {
   const users = new Map<string, Identity & { email?: string; passwordHash?: string }>();
@@ -74,6 +75,7 @@ function createMemoryStore() {
 
 const origin = "https://example.test";
 const mcpUrl = new URL(origin + "/mcp");
+const mcpServices = catalogueServices();
 
 async function issueEvalToken(store: AccountStore, city = "Pune") {
   const res = await handleAccount(
@@ -97,7 +99,7 @@ function createSdkClient(store: AccountStore, token?: string) {
     requestInit: token ? { headers: { authorization: "Bearer " + token } } : undefined,
     fetch: async (input, init) => {
       const req = new Request(input, init);
-      const res = await handleMcpRequest(req, store);
+      const res = await handleMcpRequest(req, store, mcpServices);
       observed.push(res.clone());
       return res;
     }
@@ -138,10 +140,11 @@ test("official SDK client completes initialize, ping, tools/list and stateless c
   assert.deepEqual(pingResult, {});
 
   const toolsResult = await client.listTools();
-  assert.deepEqual(toolsResult, { tools: [] });
+  assert.deepEqual(toolsResult.tools.map(tool => tool.name), ["search_restaurants", "get_menu"]);
+  assert.ok(toolsResult.tools.every(tool => tool.outputSchema));
 
-  // Calling an unregistered commerce tool in Phase 3.1 returns an MCP tool error, not fake results.
-  const callResult = await client.callTool({ name: "search_restaurants", arguments: {} });
+  // Calling an unregistered commerce tool still returns an MCP tool error, not fake results.
+  const callResult = await client.callTool({ name: "add_to_cart", arguments: {} });
   assert.equal(callResult.isError, true);
 
   // DELETE in stateless mode returns 405, which SDK terminateSession handles cleanly if a sessionId existed.
@@ -179,7 +182,8 @@ test("protocol version negotiation, initialized notification and version header 
         }),
         auth
       ),
-      store
+      store,
+      mcpServices
     );
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "application/json");
@@ -207,7 +211,8 @@ test("protocol version negotiation, initialized notification and version header 
       }),
       auth
     ),
-    store
+    store,
+    mcpServices
   );
   assert.equal(fallbackRes.status, 200);
   assert.equal((await fallbackRes.json()).result.protocolVersion, LATEST_PROTOCOL_VERSION);
@@ -215,7 +220,8 @@ test("protocol version negotiation, initialized notification and version header 
   // Initialized notification returns 202 Accepted with no-store cache headers.
   const notifRes = await handleMcpRequest(
     postMcpRaw(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), auth),
-    store
+    store,
+    mcpServices
   );
   assert.equal(notifRes.status, 202);
   assert.match(notifRes.headers.get("cache-control") ?? "", /no-store/);
@@ -226,7 +232,8 @@ test("protocol version negotiation, initialized notification and version header 
       ...auth,
       "mcp-protocol-version": "1999-01-01"
     }),
-    store
+    store,
+    mcpServices
   );
   assert.equal(badProtoHeader.status, 400);
   assert.match(badProtoHeader.headers.get("cache-control") ?? "", /no-store/);
@@ -243,7 +250,7 @@ test("unauthenticated SDK client and raw requests are rejected with 401", async 
   await transport.close();
 
   for (const method of ["GET", "POST", "DELETE", "PUT"]) {
-    const res = await handleMcpRequest(new Request(mcpUrl, { method }), store);
+    const res = await handleMcpRequest(new Request(mcpUrl, { method }), store, mcpServices);
     assert.equal(res.status, 401);
     assert.equal(res.headers.get("www-authenticate"), "Bearer");
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);
@@ -256,14 +263,14 @@ test("malformed JSON-RPC payloads, content types and unknown methods preserve SD
   const auth = { authorization: "Bearer " + token };
 
   // Invalid JSON
-  const badJson = await handleMcpRequest(postMcpRaw("{not json", auth), store);
+  const badJson = await handleMcpRequest(postMcpRaw("{not json", auth), store, mcpServices);
   assert.equal(badJson.status, 400);
   assert.equal(badJson.headers.get("content-type"), "application/json");
   assert.match(badJson.headers.get("cache-control") ?? "", /no-store/);
   assert.equal((await badJson.json()).error.code, -32700);
 
   // Valid JSON but invalid JSON-RPC envelope
-  const badEnvelope = await handleMcpRequest(postMcpRaw(JSON.stringify({ hello: "world" }), auth), store);
+  const badEnvelope = await handleMcpRequest(postMcpRaw(JSON.stringify({ hello: "world" }), auth), store, mcpServices);
   assert.equal(badEnvelope.status, 400);
   assert.equal((await badEnvelope.json()).error.code, -32700);
 
@@ -278,7 +285,8 @@ test("malformed JSON-RPC payloads, content types and unknown methods preserve SD
       },
       body: "{}"
     }),
-    store
+    store,
+    mcpServices
   );
   assert.equal(badType.status, 415);
 
@@ -293,14 +301,16 @@ test("malformed JSON-RPC payloads, content types and unknown methods preserve SD
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })
     }),
-    store
+    store,
+    mcpServices
   );
   assert.equal(badAccept.status, 406);
 
   // Unknown JSON-RPC method returns -32601 Method not found
   const unknownMethod = await handleMcpRequest(
     postMcpRaw(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "nonexistent/method" }), auth),
-    store
+    store,
+    mcpServices
   );
   assert.equal(unknownMethod.status, 200);
   const unknownBody = await unknownMethod.json();
@@ -319,7 +329,8 @@ test("authenticated GET, DELETE and unsupported HTTP methods return 405 with All
         method,
         headers: { ...auth, accept: "text/event-stream" }
       }),
-      store
+      store,
+      mcpServices
     );
     assert.equal(res.status, 405);
     assert.equal(res.headers.get("allow"), "POST");
@@ -337,11 +348,11 @@ test("Origin validation permits non-browser and same-origin requests and blocks 
   const ping = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
 
   // No Origin header (CLI / server-to-server MCP client)
-  assert.equal((await handleMcpRequest(postMcpRaw(ping, auth), store)).status, 200);
+  assert.equal((await handleMcpRequest(postMcpRaw(ping, auth), store, mcpServices)).status, 200);
 
   // Same origin over HTTPS
   assert.equal(
-    (await handleMcpRequest(postMcpRaw(ping, { ...auth, origin: "https://example.test" }), store)).status,
+    (await handleMcpRequest(postMcpRaw(ping, { ...auth, origin: "https://example.test" }), store, mcpServices)).status,
     200
   );
 
@@ -350,7 +361,8 @@ test("Origin validation permits non-browser and same-origin requests and blocks 
     (
       await handleMcpRequest(
         postMcpRaw(ping, { ...auth, host: "localhost:3000", origin: "http://localhost:3000" }, "http://127.0.0.1:3000/mcp"),
-        store
+        store,
+        mcpServices
       )
     ).status,
     200
@@ -370,7 +382,8 @@ test("Origin validation permits non-browser and same-origin requests and blocks 
           },
           "http://127.0.0.1:3000/mcp"
         ),
-        store
+        store,
+        mcpServices
       )
     ).status,
     200
@@ -388,7 +401,8 @@ test("Origin validation permits non-browser and same-origin requests and blocks 
   ]) {
     const res = await handleMcpRequest(
       postMcpRaw(ping, { ...auth, origin: badOrigin }),
-      store
+      store,
+      mcpServices
     );
     assert.equal(res.status, 403);
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);
@@ -407,14 +421,16 @@ test("independent stateless requests execute without session state", async () =>
         authorization: "Bearer " + tokenA,
         "mcp-protocol-version": "2025-11-25"
       }),
-      store
+      store,
+      mcpServices
     ),
     handleMcpRequest(
       postMcpRaw(JSON.stringify({ jsonrpc: "2.0", id: 20, method: "tools/list" }), {
         authorization: "Bearer " + tokenB,
         "mcp-protocol-version": "2025-11-25"
       }),
-      store
+      store,
+      mcpServices
     )
   ]);
 
@@ -424,5 +440,7 @@ test("independent stateless requests execute without session state", async () =>
 
   assert.equal(listRes.status, 200);
   assert.equal(listRes.headers.get("mcp-session-id"), null);
-  assert.deepEqual(await listRes.json(), { jsonrpc: "2.0", id: 20, result: { tools: [] } });
+  const listBody = await listRes.json();
+  assert.equal(listBody.id, 20);
+  assert.deepEqual(listBody.result.tools.map((tool: { name: string }) => tool.name), ["search_restaurants", "get_menu"]);
 });

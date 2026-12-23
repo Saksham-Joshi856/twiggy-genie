@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { MenuItem, Restaurant } from "../src/commerce/catalogue.ts";
+import type { Preferences } from "../src/commerce/preferences.ts";
+import {
+  findMenu,
+  findRestaurants,
+  type RestaurantMenuOutcome,
+  type RestaurantSearchFilters,
+  type RestaurantSearchOptions,
+  type RestaurantSearchOutcome
+} from "../src/commerce/restaurants.ts";
+import type { SearchCatalogue } from "../src/commerce/search.ts";
+import { handleAccount } from "../src/auth/handlers.ts";
+import type { AccountStore, Identity, Session, TokenInfo } from "../src/auth/store.ts";
+import type { McpCatalogueServices } from "../src/mcp/tools.ts";
+
+type Shop = Omit<Restaurant, "hours" | "priceBand">;
+type Item = Omit<MenuItem, "rating">;
+
+const bengaluru = { lat: 12.9716, lng: 77.5946 };
+const pune = { lat: 18.5204, lng: 73.8567 };
+
+function shop(
+  id: string, name: string, city: string, cuisine: string, rating: number,
+  at: { lat: number; lng: number }, open = true
+): Shop {
+  return { id, name, city, cuisine, rating, lat: at.lat, lng: at.lng, open };
+}
+
+function dish(
+  id: string, restaurantId: string, name: string, kind: Item["kind"],
+  jainFriendly: boolean, allergens: string[] | null, spiceLevel: number,
+  pricePaise: number, prepMinutes: number
+): Item {
+  return { id, restaurantId, name, kind, jainFriendly, allergens, spiceLevel, pricePaise, prepMinutes };
+}
+
+export const toolCatalogue: SearchCatalogue = {
+  restaurants: new Map([
+    ["R001", shop("R001", "Dosa Corner", "Bengaluru", "South Indian", 4.5, bengaluru)],
+    ["R002", shop("R002", "Pasta Place", "Bengaluru", "Italian", 4.1, { lat: 12.9716, lng: 77.6 })],
+    ["R003", shop("R003", "Closed Cafe", "Bengaluru", "Cafe", 4.8, bengaluru, false)],
+    ["R004", shop("R004", "Pune Kitchen", "Pune", "Maharashtrian", 4.3, pune)],
+    ["R005", shop("R005", "Cafe Two", "Bengaluru", "Cafe", 4.2, bengaluru)],
+    ["R006", shop("R006", "Grill House", "Bengaluru", "North Indian", 4.4, bengaluru)]
+  ]),
+  dishes: new Map([
+    ["D0001", dish("D0001", "R001", "Masala Dosa", "veg", false, [], 3, 27_200, 10)],
+    ["D0002", dish("D0002", "R001", "Paneer Dosa", "veg", false, ["dairy"], 2, 32_000, 12)],
+    ["D0003", dish("D0003", "R001", "Egg Dosa", "egg", false, ["egg"], 1, 20_000, 8)],
+    ["D0004", dish("D0004", "R001", "Chicken Dosa", "meat", false, [], 4, 35_000, 14)],
+    ["D0005", dish("D0005", "R001", "Jain Idli", "veg", true, [], 0, 15_000, 6)],
+    ["D0006", dish("D0006", "R001", "Peanut Chutney Dosa", "veg", false, ["peanut"], 2, 25_000, 9)],
+    ["D0007", dish("D0007", "R001", "Mystery Dosa", "veg", false, null, 1, 18_000, 7)],
+    ["D0008", dish("D0008", "R002", "Veg Pasta", "veg", false, ["gluten"], 1, 30_000, 15)],
+    ["D0009", dish("D0009", "R002", "Cheese Pasta", "veg", false, ["gluten", "dairy"], 1, 34_000, 15)],
+    ["D0010", dish("D0010", "R003", "Closed Special", "veg", false, [], 0, 10_000, 5)],
+    ["D0011", dish("D0011", "R004", "Pune Thali", "veg", true, [], 2, 22_000, 10)],
+    ["D0012", dish("D0012", "R004", "Dairy Thali", "veg", true, ["dairy"], 1, 24_000, 10)],
+    ["D0013", dish("D0013", "R001", "Deluxe Thali", "veg", false, [], 2, 30_001, 11)],
+    ["D0015", dish("D0015", "R001", "Slow Dosa", "veg", false, [], 1, 20_000, 13)],
+    ["D0016", dish("D0016", "R001", "Rava Dosa", "veg", false, [], 2, 21_000, 8)],
+    ["D0017", dish("D0017", "R001", "Onion Dosa", "veg", false, [], 1, 19_000, 7)],
+    ["D0018", dish("D0018", "R001", "Ghee Roast", "veg", false, ["dairy"], 1, 24_000, 9)],
+    ["D0019", dish("D0019", "R001", "Set Dosa", "veg", false, [], 1, 23_000, 8)],
+    ["D0020", dish("D0020", "R001", "Paper Dosa", "veg", false, [], 1, 20_000, 7)],
+    ["D0021", dish("D0021", "R005", "Cafe Sandwich", "veg", false, [], 1, 16_000, 9)],
+    ["D0022", dish("D0022", "R005", "Cold Coffee", "veg", false, ["dairy"], 0, 12_000, 4)],
+    ["D0023", dish("D0023", "R006", "Grill Chicken", "meat", false, [], 4, 40_000, 8)]
+  ])
+};
+
+/** Uses the real pure commerce services over an offline catalogue. */
+export function catalogueServices(catalogue: SearchCatalogue = toolCatalogue): McpCatalogueServices {
+  return {
+    async searchRestaurants(
+      profile: Preferences,
+      filters?: RestaurantSearchFilters,
+      options?: RestaurantSearchOptions
+    ): Promise<RestaurantSearchOutcome> {
+      return findRestaurants(catalogue, profile, filters, options);
+    },
+    async getMenu(profile: Preferences, restaurantId: unknown): Promise<RestaurantMenuOutcome> {
+      return findMenu(catalogue, profile, restaurantId);
+    }
+  };
+}
+
+export function createMemoryStore() {
+  const users = new Map<string, Identity & { email?: string; passwordHash?: string }>();
+  const sessions = new Map<string, Session & { id: string; info?: TokenInfo; revoked?: boolean }>();
+
+  const store: AccountStore = {
+    async register(user, session) {
+      if (users.has(user.email)) return false;
+      users.set(user.email, { id: user.email, ...user });
+      sessions.set(session.tokenHash, { ...session, id: user.email });
+      return true;
+    },
+    async evaluate(profile, session) {
+      const id = "eval-" + users.size;
+      users.set(id, { id, profile, name: "Evaluation" });
+      sessions.set(session.tokenHash, { ...session, id });
+    },
+    async login(email) {
+      const user = users.get(email);
+      return user && user.passwordHash ? { ...user, passwordHash: user.passwordHash } : null;
+    },
+    async finishLogin(id, verifiedHash, session, upgrade) {
+      const user = users.get(id);
+      if (user?.passwordHash !== verifiedHash) return false;
+      if (upgrade) user.passwordHash = upgrade;
+      sessions.set(session.tokenHash, { ...session, id });
+      return true;
+    },
+    async createPersonal(id, session, label) {
+      const info = { id: randomUUID(), label, createdAt: new Date(), expiresAt: session.expiresAt };
+      sessions.set(session.tokenHash, { ...session, id, info });
+      return info;
+    },
+    async listPersonal(id) {
+      return [...sessions.values()].flatMap(s =>
+        s.id === id && s.info && !s.revoked && s.expiresAt.getTime() > Date.now() ? [s.info] : []
+      );
+    },
+    async revokePersonal(id, tokenId) {
+      for (const s of sessions.values()) {
+        if (s.id === id && s.info?.id === tokenId && !s.revoked && s.expiresAt.getTime() > Date.now()) {
+          s.revoked = true;
+          return true;
+        }
+      }
+      return false;
+    },
+    async resolve(hash, kind) {
+      const s = sessions.get(hash);
+      if (!s || s.revoked || s.kind !== kind || s.expiresAt.getTime() <= Date.now()) return null;
+      return users.get(s.id) ?? null;
+    },
+    async revokeWeb(hash) {
+      const s = sessions.get(hash);
+      if (s?.kind === "WEB") s.revoked = true;
+    },
+    async update(id, profile) {
+      users.get(id)!.profile = profile;
+    }
+  };
+
+  return { store, users, sessions };
+}
+
+export const testOrigin = "https://example.test";
+
+function jsonPost(path: string, body: object, headers: Record<string, string> = {}) {
+  return new Request(testOrigin + path, {
+    method: "POST",
+    headers: { origin: testOrigin, "content-type": "application/json", ...headers },
+    body: JSON.stringify(body)
+  });
+}
+
+export async function issueEvalToken(
+  store: AccountStore,
+  profile: { city: string; diet: string; allergens: string[]; budget: number } = {
+    city: "Bengaluru", diet: "veg", allergens: ["peanut"], budget: 300
+  }
+) {
+  const res = await handleAccount(jsonPost("/api/eval/token", profile), "eval", store);
+  assert.equal(res.status, 200);
+  const { token } = await res.json();
+  return token as string;
+}
+
+export async function signupPersonalToken(
+  store: AccountStore,
+  email: string,
+  profile: { city: string; diet: string; allergens: string[]; budget: number }
+) {
+  const signup = await handleAccount(
+    jsonPost("/api/auth/signup", {
+      name: "User " + profile.city,
+      email,
+      password: "offline test passphrase",
+      city: profile.city,
+      deliveryAddress: profile.city + " Gate 1",
+      diet: profile.diet,
+      allergens: profile.allergens,
+      budget: profile.budget
+    }),
+    "signup",
+    store
+  );
+  assert.equal(signup.status, 200);
+  const cookie = signup.headers.get("set-cookie")!.split(";")[0];
+  const { user } = await signup.json();
+  const tokenRes = await handleAccount(
+    jsonPost("/api/auth/tokens", { label: "MCP Client" }, { cookie, "x-twiggy-view": user.viewKey }),
+    "createToken",
+    store
+  );
+  assert.equal(tokenRes.status, 201);
+  const created = await tokenRes.json();
+  return { pat: created.token as string, patInfo: created.info as TokenInfo, cookie };
+}

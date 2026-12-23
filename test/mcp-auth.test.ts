@@ -6,6 +6,9 @@ import { handleAccount } from "../src/auth/handlers.ts";
 import type { AccountStore, Identity, Session, TokenInfo } from "../src/auth/store.ts";
 import { authenticateMcpRequest } from "../src/mcp/auth.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
+import { catalogueServices } from "./mcp-fixture.ts";
+
+const mcpServices = catalogueServices();
 
 function createMemoryStore() {
   const users = new Map<string, Identity & { email?: string; passwordHash?: string }>();
@@ -135,7 +138,7 @@ test("missing Authorization header and cookie-only requests return 401 with Bear
 
   const cases: Record<string, string>[] = [{}, { cookie }];
   for (const headers of cases) {
-    const res = await handleMcpRequest(mcpInitRequest(headers), store);
+    const res = await handleMcpRequest(mcpInitRequest(headers), store, mcpServices);
     assert.equal(res.status, 401);
     assert.equal(res.headers.get("www-authenticate"), "Bearer");
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);
@@ -159,7 +162,7 @@ test("invalid auth schemes and malformed bearer tokens are rejected with 401", a
   ];
 
   for (const authorization of malformedHeaders) {
-    const res = await handleMcpRequest(mcpInitRequest({ authorization }), store);
+    const res = await handleMcpRequest(mcpInitRequest({ authorization }), store, mcpServices);
     assert.equal(res.status, 401);
     assert.match(res.headers.get("www-authenticate") ?? "", /^Bearer\b/);
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);
@@ -168,7 +171,8 @@ test("invalid auth schemes and malformed bearer tokens are rejected with 401", a
   // Reject bearer requests accompanied by a browser view marker.
   const withView = await handleMcpRequest(
     mcpInitRequest({ authorization: "Bearer " + pat, "x-twiggy-view": "stale" }),
-    store
+    store,
+    mcpServices
   );
   assert.equal(withView.status, 401);
 });
@@ -181,18 +185,18 @@ test("unknown, expired, revoked and web_ session tokens are rejected", async () 
 
   // Unknown tokens
   for (const token of [unknownPat, unknownEval]) {
-    const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + token }), store);
+    const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + token }), store, mcpServices);
     assert.equal(res.status, 401);
   }
 
   // Web session token sent as Bearer
-  const webBearer = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + webToken }), store);
+  const webBearer = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + webToken }), store, mcpServices);
   assert.equal(webBearer.status, 401);
 
   // Revoked personal token
   const revoked = await store.revokePersonal("revoked@example.test", patInfo.id);
   assert.equal(revoked, true);
-  const revokedRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store);
+  const revokedRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
   assert.equal(revokedRes.status, 401);
 
   // Expired evaluation token
@@ -204,7 +208,7 @@ test("unknown, expired, revoked and web_ session tokens are rejected", async () 
   assert.equal(evalRes.status, 200);
   const { token: evalToken } = await evalRes.json();
   sessions.get(digest(evalToken))!.expiresAt = new Date(0);
-  const expiredRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + evalToken }), store);
+  const expiredRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + evalToken }), store, mcpServices);
   assert.equal(expiredRes.status, 401);
 });
 
@@ -236,7 +240,7 @@ test("valid personal and evaluation tokens authenticate and never expose raw tok
   assert.equal(evalAuth.authInfo.token, "");
 
   for (const token of [pat, evalToken]) {
-    const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + token }), store);
+    const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + token }), store, mcpServices);
     assert.equal(res.status, 200);
   }
 });
@@ -255,8 +259,8 @@ test("token-kind mismatches are rejected", async () => {
   sessions.get(digest(pat))!.kind = "EVALUATION";
   sessions.get(digest(evalToken))!.kind = "PERSONAL";
 
-  assert.equal((await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store)).status, 401);
-  assert.equal((await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + evalToken }), store)).status, 401);
+  assert.equal((await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices)).status, 401);
+  assert.equal((await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + evalToken }), store, mcpServices)).status, 401);
 });
 
 test("database failures and unavailable accounts fail closed without leaking internals", async () => {
@@ -266,7 +270,7 @@ test("database failures and unavailable accounts fail closed without leaking int
   store.resolve = async () => {
     throw new Error("postgresql://user:supersecret@db.internal:5432/neondb connection failed");
   };
-  const dbRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store);
+  const dbRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
   assert.equal(dbRes.status, 503);
   assert.match(dbRes.headers.get("cache-control") ?? "", /no-store/);
   const dbBody = await dbRes.text();
@@ -275,7 +279,7 @@ test("database failures and unavailable accounts fail closed without leaking int
   store.resolve = async () => {
     throw new Error("Missing account preferences");
   };
-  const unavailableRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store);
+  const unavailableRes = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
   assert.equal(unavailableRes.status, 401);
   assert.match(unavailableRes.headers.get("www-authenticate") ?? "", /^Bearer\b/);
 });

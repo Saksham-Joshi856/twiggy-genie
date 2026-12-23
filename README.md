@@ -709,22 +709,26 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Remote MCP foundation (local) — stateless Streamable HTTP at `/mcp` with
-  Bearer authentication (`pat_` and `eval_`), Origin validation, `initialize`,
-  `notifications/initialized`, `ping` and empty `tools/list` (`twiggy-genie`
-  `0.1.0`). Live Vercel deployment of `/mcp` is pending.
-- Restaurant search and menu services (Phase 3.2, automated checks only) —
-  saved-profile-aware services in `src/commerce/restaurants.ts` and
-  `src/lib/restaurants.ts` for the future `search_restaurants` and `get_menu`
-  MCP tools. They are not registered as MCP tools yet.
-- Pending — the eight mandatory MCP commerce tools (`search_restaurants`,
-  `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
-  `track_order`, `cancel_order`), MCP tool registration for the search and
-  menu services, Genie chat and evaluation against the supplied intents.
+- Remote MCP server (Phases 3.1-3.3, local checks only) — stateless Streamable
+  HTTP at `/mcp` with Bearer authentication (`pat_` and `eval_`), Origin
+  validation, `initialize`, `notifications/initialized`, `ping` and two
+  registered read-only tools, `search_restaurants` and `get_menu`, with Zod
+  input and output schemas. `twiggy-genie` `0.1.0`. Live Vercel deployment of
+  the MCP tools is pending.
+- Restaurant search and menu services (Phase 3.2) — saved-profile-aware
+  services in `src/commerce/restaurants.ts` and `src/lib/restaurants.ts`,
+  called by the Phase 3.3 MCP tools.
+- MCP catalogue tools (Phase 3.3, automated checks and one local runtime check
+  only) — `search_restaurants` and `get_menu` registered on the request-scoped
+  server. They use the authenticated owner's saved profile and enforce a
+  10-dish response cap with explicit pagination and eligible counts.
+- Pending — the remaining six mandatory MCP commerce tools (`add_to_cart`,
+  `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`),
+  Genie chat and evaluation against the supplied intents.
 
 ## Remote MCP server
 
-Phase 3.1 exposes the remote MCP foundation at:
+Phases 3.1-3.3 expose the remote MCP server at:
 
 - Production target (pending Phase 3 deploy): `https://twiggy-genie-ebon.vercel.app/mcp`
 - Local development: `http://localhost:3000/mcp`
@@ -781,6 +785,10 @@ Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType '
 Invoke-WebRequest -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}' | Select-Object StatusCode
 Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"ping"}'
 Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
+$search = Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_restaurants","arguments":{}}}'
+$restaurantId = $search.result.structuredContent.restaurants[0].restaurantId
+$menuBody = @{ jsonrpc = '2.0'; id = 5; method = 'tools/call'; params = @{ name = 'get_menu'; arguments = @{ restaurantId = $restaurantId; limit = 10; offset = 0 } } } | ConvertTo-Json -Depth 6
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body $menuBody
 ```
 
 ### MCP Inspector and external clients
@@ -789,7 +797,7 @@ Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType '
 2. Select **Streamable HTTP** transport.
 3. Set the URL to `http://localhost:3000/mcp` (or `https://twiggy-genie-ebon.vercel.app/mcp` once deployed).
 4. Add custom header `Authorization: Bearer pat_<your-token>` (or `eval_<your-token>`).
-5. Connect and inspect `ping` and `tools/list` (`[]` in Phase 3.1).
+5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants` and `get_menu`). Call each tool from the **Tools** tab; `search_restaurants` accepts `{}` and `get_menu` needs a `restaurantId` such as `R085` from the search results.
 
 Note on external assistants: Twiggy Genie's `/mcp` endpoint authenticates with
 per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
@@ -798,12 +806,12 @@ may require OAuth support or a local proxy/header configuration.
 
 ### Restaurant search and menu services (Phase 3.2)
 
-Phase 3.2 adds the reusable service layer for the future `search_restaurants`
-and `get_menu` MCP tools. No MCP tool is registered yet, so `tools/list` still
-returns `[]` and `/mcp` authentication is unchanged. The brief names the two
+Phase 3.2 adds the reusable service layer called by the `search_restaurants`
+and `get_menu` MCP tools registered in Phase 3.3. The brief names the two
 tools and their purposes but does not define argument or response field names;
-the contract below is this project's implementation choice. It reuses the
-existing `under` / `upTo` budget mode from the search and cart APIs.
+the service contract below is this project's implementation choice. It reuses
+the existing `under` / `upTo` budget mode from the search and cart APIs. The
+`/mcp` authentication is unchanged.
 
 - **Pure rules** (`src/commerce/restaurants.ts`):
   - `findRestaurants(catalogue, savedProfile, filters, options)` accepts
@@ -857,15 +865,162 @@ existing `under` / `upTo` budget mode from the search and cart APIs.
   `npm run dev` request, MCP Inspector call, live deployment or human review
   of Phase 3.2 has been performed yet.
 
+### Catalogue MCP tools (Phase 3.3)
+
+Phase 3.3 registers exactly two read-only tools on each request-scoped MCP
+server: `search_restaurants` and `get_menu`. `tools/list` returns only these
+two tools. Each tool uses the official SDK `registerTool` API with a strict
+Zod input schema (unknown keys are rejected) and a Zod output schema. The
+tools call `searchRestaurants` and `getMenu` from `src/lib/restaurants.ts`
+with the `Preferences` from the authenticated Bearer token. No tool accepts a
+`userId`, `accountId`, access token or saved profile. The other six mandatory
+commerce tools remain unregistered.
+
+**Authentication and identity.** Every tool call still needs
+`Authorization: Bearer <pat_ or eval_ token>` on `POST /mcp`. Each request
+builds a fresh server bound to that token owner's current saved profile, so
+two users calling the same tool with the same arguments get their own city,
+diet, allergen, budget and delivery limits. Origin checks, token expiry and
+revocation checks are unchanged. Both tools declare `readOnlyHint: true`,
+`destructiveHint: false`, `idempotentHint: true` and `openWorldHint: false`.
+
+**Currency.** Internal services keep integer paise. At the MCP boundary every
+monetary output is an exact INR rupee string with two decimal places
+(`priceRupees`, `totalRupees`, for example `"272.00"`). No output contains
+`pricePaise` or `totalPaise`. Input `budgetRupees` accepts a number or a
+decimal string with up to two decimals. `budgetMode: "under"` excludes the
+exact budget and `budgetMode: "upTo"` includes it; a supplied `budgetRupees`
+without `budgetMode` defaults to strict `under`. A saved profile budget is
+inclusive when the request supplies no budget.
+
+**Saved profile and safety.** Request filters can only narrow the saved
+profile. Diet becomes the stricter of saved and requested, allergens are
+unioned, and the lower budget cap and shorter delivery limit win. Both tools
+report only the exact declared catalogue allergen tags; missing allergen data
+stays excluded. `search_restaurants` applies budget and delivery limits.
+`get_menu` applies saved diet and declared allergens only and does not apply
+budget or delivery limits. Neither tool guarantees checkout; cart and
+checkout recheck every rule. Restaurant and dish names are treated as
+untrusted data; descriptions are never read.
+
+**Responses, errors and size limits.** A successful call returns a concise
+text summary plus `structuredContent` that conforms to the declared output
+schema. At most **10 dishes** are returned in one `search_restaurants`
+response across all restaurants and in one `get_menu` page. Totals, full
+eligible counts, page offsets and truncation flags are always present.
+Expected service failures return `isError: true` with
+`Error [CODE]: message` text and no `structuredContent`. Error messages are
+fixed safe text; database errors, stack traces, tokens, paths and private
+profile details are never exposed. Empty results are successful responses
+(`ok: true`, zero counts, empty arrays), not errors. Input schema failures
+return the SDK input validation error with `isError: true`.
+
+#### search_restaurants
+
+All inputs are optional. Unknown fields are rejected.
+
+| Input | Contract |
+| --- | --- |
+| `city` | `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai` or `Pune`. Must equal the saved city. |
+| `cuisine`, `dishName` | Trimmed strings, 1-100 characters. `dishName` matches part of a dish name. |
+| `minRating` | Number from 0 to 5. |
+| `minSpice` | Integer from 0 to 5. |
+| `maxMinutes` | Integer from 0 to 1440. Shortens the saved delivery limit, never extends it. |
+| `quantity` | Integer from 1 to 100; defaults to 1. `totalRupees` multiplies `priceRupees`. |
+| `vegOnly` | Boolean. |
+| `diet` | `veg`, `jain`, `eggetarian` or `nonveg`. Can only narrow the saved diet. |
+| `allergens` | Array of `peanut`, `tree_nut`, `dairy`, `egg`, `soy`, `gluten`, `shellfish`. Added to saved allergens. |
+| `budgetRupees` | Number or decimal string, up to 2 decimal places, not negative. |
+| `budgetMode` | `under` (default with `budgetRupees`) or `upTo`. |
+| `limit` | Restaurants per page, integer 1-10. Default 3. |
+| `offset` | Restaurant page offset, integer 0-1000. Default 0. |
+| `dishesPerRestaurant` | Integer 1-10. Default 3. Capped by the response limit below. |
+
+Response fields: `ok: true`, `city`, `currency: "INR"`, `quantity`,
+`totalRestaurants`, `totalEligibleDishes`, `returnedRestaurants`,
+`returnedDishCount`, `maxDishesPerResponse: 10`,
+`pagination { offset, limit, nextOffset, hasMore }`,
+`dishLimit { dishesPerRestaurant, requestedDishesPerRestaurant, dishesTruncated }`,
+and `restaurants[]`. Each restaurant has `restaurantId`, `name`, `city`,
+`cuisine`, `rating`, `distanceKm`, `etaMinutes`, `eligibleDishCount`,
+`returnedDishCount`, `omittedDishCount` and `dishes[]`. Each dish has
+`dishId`, `name`, `kind`, `jainFriendly`, `spiceLevel`, `priceRupees`,
+`totalRupees`, `etaMinutes` and `declaredAllergens[]`.
+
+`dishesPerRestaurant` is capped at `max(1, floor(10 / limit))`. If this
+reduces the requested value, `dishLimit.dishesTruncated` is `true`.
+`eligibleDishCount`, `omittedDishCount`, `totalRestaurants` and
+`totalEligibleDishes` stay exact. Use `offset` or `pagination.nextOffset`
+when `pagination.hasMore` is true.
+
+Example arguments:
+
+```json
+{
+  "cuisine": "South Indian",
+  "maxMinutes": 30,
+  "budgetRupees": "300",
+  "budgetMode": "under",
+  "quantity": 1,
+  "limit": 3,
+  "dishesPerRestaurant": 2
+}
+```
+
+#### get_menu
+
+| Input | Contract |
+| --- | --- |
+| `restaurantId` | Required string in the form `R001`. Invalid shapes return the structured `INVALID_INPUT` error. |
+| `limit` | Dishes per page, integer 1-10. Default 10. |
+| `offset` | Dish page offset, integer 0-1000. Default 0. |
+
+Response fields: `ok: true`, `restaurantId`, `name`, `city`, `cuisine`,
+`rating`, `open`, `distanceKm`, `menuSize`, `eligibleDishCount`,
+`returnedDishCount`, `maxDishesPerResponse: 10`,
+`pagination { offset, limit, nextOffset, hasMore }` and `dishes[]`. Each dish
+has `dishId`, `name`, `kind`, `jainFriendly`, `spiceLevel`, `priceRupees`,
+`prepMinutes`, `etaMinutes` and `declaredAllergens[]`. `menuSize` and
+`eligibleDishCount` are full counts. Unknown restaurants return
+`RESTAURANT_NOT_FOUND`, closed restaurants return `RESTAURANT_CLOSED`, and
+restaurants outside the saved city return `CITY_MISMATCH`. An open restaurant
+with no eligible dishes returns a successful empty `dishes` array.
+
+Example arguments:
+
+```json
+{ "restaurantId": "R085", "limit": 10, "offset": 0 }
+```
+
+**Service error codes**: `INVALID_INPUT`, `CITY_MISMATCH`,
+`UNSUPPORTED_ALLERGEN`, `MISSING_ALLERGEN_DATA`, `RESTAURANT_NOT_FOUND`,
+`RESTAURANT_CLOSED` and `CATALOGUE_UNAVAILABLE`. Zod validation rejects
+unsupported enums, types and unknown keys before the service runs.
+
+**Automated checks and local runtime check**: 11 new MCP tool tests in
+`test/mcp-tools.test.ts` plus updated protocol/auth tests use the official SDK
+client over Streamable HTTP and the real commerce services. `npm test` passes
+146 tests, `npm run test:data` passes 27, and `npm run typecheck`, `npm run
+lint` and `npm run build` pass locally on Node 24.24.0. `npm audit --omit=dev`
+still exits 1 with two high entries from the known `mysql2` advisory through
+the Prisma CLI; no upgrade was made. A local runtime check against the
+development database and local server verified `initialize` (200),
+`notifications/initialized` (202), `tools/list` with exactly
+`search_restaurants` and `get_menu`, a Bengaluru search (18 restaurants, 209
+eligible dishes, 9 returned dishes, first restaurant R085 with a `272.00`
+rupee dish) and `get_menu` for R085 (25 menu items, 20 eligible, 10 returned,
+first dish D2101 at `272.00`). The check created one fresh evaluation account
+in the development database. MCP Inspector, live deployment and human review
+of Phase 3.3 are still pending.
+
 ### Current status and remaining tools
 
-Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth
-with an empty tool registry (`tools/list` returns `[]`). Phase 3.2 adds the
-saved-profile-aware `findRestaurants` and `findMenu` services (see above), but
-does not register tools. The eight mandatory commerce tools still need their
-MCP registration and schema work: `search_restaurants`, `get_menu`,
-`add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and
-`cancel_order`.
+Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
+Phase 3.2 adds the saved-profile-aware `findRestaurants` and `findMenu`
+services. Phase 3.3 registers `search_restaurants` and `get_menu` with typed
+schemas. The remaining six mandatory commerce tools still need their MCP
+registration and schema work and are not implemented yet: `add_to_cart`,
+`view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -1015,3 +1170,14 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   advisory through the Prisma CLI; no dependency upgrade was made. No MCP
   tool registration, local server check, live deployment or human review has
   happened yet.
+- 23 Dec 2026 — Freebuff implemented Phase 3.3: added direct `zod@4.6.7`
+  dependency and registered the read-only `search_restaurants` and `get_menu`
+  tools on the request-scoped MCP server (`src/mcp/tools.ts`,
+  `src/mcp/server.ts`, `src/mcp/handler.ts`, `src/app/mcp/route.ts`). The
+  tools use strict Zod schemas, the authenticated profile, exact rupee output
+  strings, a 10-dish response cap and explicit pagination. Updated protocol
+  and auth tests and added `test/mcp-tools.test.ts`. All 146 unit/API tests,
+  27 data tests, typecheck, lint and the production build passed locally.
+  A local runtime check against the development database verified both tools
+  on `127.0.0.1:3000`. MCP Inspector, live deployment, the remaining six tools
+  and human review are pending.

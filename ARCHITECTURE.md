@@ -190,7 +190,9 @@ flowchart TD
     MCP --> Auth["Bearer auth (pat_ / eval_)"]
     Auth --> DB[("Postgres")]
     MCP --> Server["Request-scoped McpServer"]
-    Server -. "Phase 3.3 tool registration (planned)" .-> Commerce["Commerce service"]
+    Server --> Tools["search_restaurants / get_menu (Phase 3.3)"]
+    Tools --> Commerce["src/lib/restaurants.ts service"]
+    Server -. "Remaining six tools (planned)" .-> Commerce
     API["Commerce HTTP API"] --> Commerce
     Commerce --> Rules["Food and cart rules"]
     Commerce --> DB
@@ -220,17 +222,17 @@ inside the same Next.js App Router project. Every request flows through:
    handles the JSON-RPC payload, enforces `Cache-Control: private, no-store`
    and `Vary: Authorization, Origin`, and closes both instances in `finally`.
 
-In Phase 3.1, `tools/list` returns `{ tools: [] }`. Phase 3.2 added the shared
-search and menu services that the future `search_restaurants` and `get_menu`
-tools will call with the resolved `Identity` profile. Tool registration and
-the remaining commerce tools (`add_to_cart`, `view_cart`, `preview_order`,
-`place_order`, `track_order`, `cancel_order`) remain planned for Phase 3.3.
+Phase 3.3 registers two read-only tools, `search_restaurants` and `get_menu`,
+on every request-scoped server. Phase 3.2 supplies the shared search and menu
+services that both tools call with the resolved `Identity` profile. The
+remaining commerce tools (`add_to_cart`, `view_cart`, `preview_order`,
+`place_order`, `track_order`, `cancel_order`) are not registered yet.
 
 ## Restaurant search and menu services (Phase 3.2)
 
 ```mermaid
 flowchart TD
-    Tool["Future MCP search_restaurants / get_menu (Phase 3.3)"] --> Service["src/lib/restaurants.ts"]
+    Tool["MCP search_restaurants / get_menu (Phase 3.3)"] --> Service["src/lib/restaurants.ts"]
     Service --> Resolve["resolveRestaurantSearch / resolveMenuRequest"]
     Resolve -->|"invalid or unsafe"| Failure["Structured error"]
     Service --> Read["readSearchCatalogue / readRestaurantMenu"]
@@ -242,8 +244,8 @@ flowchart TD
 
 `src/commerce/restaurants.ts` holds the pure rules and
 `src/lib/restaurants.ts` composes them with the existing Prisma catalogue
-reads. No MCP tool is registered in this phase and `/api/search` keeps its
-existing flat response.
+reads. Phase 3.2 does not register MCP tools; Phase 3.3 adds the tool layer on
+top of this service. `/api/search` keeps its existing flat response.
 
 - **Saved profile first.** Both services take the authenticated owner's
   `Preferences` as the source of identity and constraints. The search request
@@ -285,6 +287,57 @@ existing flat response.
   fixed message. The pure services return structured `{ ok: false, error }`
   values instead of throwing. The future MCP adapter can pass an identity
   profile directly; there is no caller-supplied user ID or raw SQL.
+
+## Catalogue MCP tools (Phase 3.3)
+
+```mermaid
+flowchart TD
+    Req["POST /mcp with Bearer token"] --> Handler["handleMcpRequest"]
+    Handler --> Profile["Authenticated Identity.profile"]
+    Handler --> Server["Fresh McpServer per request"]
+    Server --> Reg["registerTool: strict Zod input + output schemas"]
+    Reg --> Search["search_restaurants adapter"]
+    Reg --> Menu["get_menu adapter"]
+    Search --> Service["searchRestaurants / getMenu (Prisma)"]
+    Menu --> Service
+    Service --> Result["Structured outcome"]
+    Result -->|ok| Success["Text summary + structuredContent"]
+    Result -->|failure| Error["isError: true + safe Error [CODE]: message"]
+```
+
+`src/mcp/tools.ts` defines the strict Zod input and output schemas, the SDK
+`registerTool` calls, the `McpCatalogueServices` interface, the rupee
+formatter and the text summaries. `src/mcp/server.ts` registers the tools on
+the request-scoped `McpServer`. `src/mcp/handler.ts` passes the authenticated
+`Identity.profile` and the injected services to the server; there is no shared
+mutable user state. `src/app/mcp/route.ts` binds the Prisma-backed
+`searchRestaurants` and `getMenu` services from `src/lib/restaurants.ts`.
+
+- **Boundary validation.** Inputs use strict Zod objects, so unknown keys such
+  as `userId` or `accountId` are rejected before a service call. Enums cover
+  city, diet, allergen tags and budget mode; numeric ranges and defaults are
+  declared in the schema. The profile always comes from the Bearer token.
+- **Currency boundary.** Services keep integer paise. The MCP adapter exposes
+  exact two-decimal INR rupee strings (`priceRupees`, `totalRupees`) and
+  accepts `budgetRupees` as a number or decimal string. It never exposes paise
+  fields and preserves strict `under` versus inclusive `upTo`.
+- **Size and paging.** A search response has at most 10 dishes across all
+  restaurants: `dishesPerRestaurant` is capped at
+  `max(1, floor(10 / limit))`, and `dishLimit` reports any reduction.
+  Per-restaurant `eligibleDishCount`, `returnedDishCount` and
+  `omittedDishCount` plus pagination `nextOffset`/`hasMore` keep truncation
+  explicit. `get_menu` pages eligible dishes with `limit` 1-10 and `offset`;
+  full `menuSize` and `eligibleDishCount` stay in every response.
+- **Output and failure format.** Successful calls return a short text
+  summary and `structuredContent` matching the declared output schema; the SDK
+  validates output against that schema. Expected service failures and
+  unexpected service exceptions return `isError: true` with fixed safe
+  `Error [CODE]: message` text and no `structuredContent`, so raw database
+  errors, stack traces, tokens and private profile details stay hidden. Empty
+  results are successful payloads with zero counts.
+- **Untrusted catalogue text.** Restaurant and dish names come from validated
+  structured catalogue fields. Descriptions are never read. Tool descriptions
+  tell clients to treat returned text as data, not instructions.
 
 ## Database design prepared in Phase 1B.2
 
