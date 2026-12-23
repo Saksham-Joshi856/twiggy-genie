@@ -6,9 +6,12 @@ and estimated delivery time. Signed-in users can save a cart, place a simulated 
 
 ## Run the application
 
-Use Node.js 24 LTS (24.7.0 or later, tested on 24.24.0) and npm.
-The password code uses Node's built-in async Argon2id. Prisma 7.10.1 warns on
-Node 26. From the directory containing `package.json`, configure the pooled
+Use npm with Node.js 24.7.0 or a newer **24.x** release. Local checks
+used Node.js 24.24.0. The password code uses the built-in async Argon2id.
+The `^24.7.0` range keeps Vercel on the tested major version. See
+[Vercel's Node.js version selection](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions).
+
+From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
 check that your development database has all six migrations applied.
@@ -786,3 +789,7 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   verified the catalogue import. SQL showed 120 restaurants across six
   cities (111 open, nine closed), 3,000 dishes, two users, two profiles
   and zero orders. Vercel deployment and live checks are pending.
+- 23 Dec 2026 — Codex narrowed the Node range to 24.x starting at 24.7.0.
+  On 24.24.0, Prisma generation and the local production build passed
+  without database credentials or raw menu files. The 125 tests, typecheck
+  and lint passed. Hosted verification is pending.

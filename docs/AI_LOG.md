@@ -428,6 +428,28 @@ reported checks. Hosted login and ordering still need verification.
 
 Proposed commit — `Check the release database before migrations and catalogue imports`
 
+## 23 Dec 2026 · Phase 2.6B · Node.js runtime
+
+Saksham pushed the release workflow as `0dbcb27`. Codex checked the five
+affected files against that revision. The previous open-ended Node range
+allowed Vercel to choose a newer major version than the one tested here.
+See [Vercel's version rules](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions).
+
+- `package.json` now requests `^24.7.0` to preserve the existing minimum
+  and stay on Node 24. The root entry in `package-lock.json` matches.
+  No package versions changed.
+- `README.md` documents the runtime. `docs/EXECUTION.md` records the
+  hosted version check. `docs/AI_LOG.md` records the local evidence.
+
+The range accepted 24.7.0 and 24.24.0 and rejected 24.6.0, 25.0.0 and
+26.13.0. With dependencies already installed, Prisma generation and
+the Next.js production build passed without database credentials or the
+raw dataset. The 98 unit/API and 27 data tests, typecheck and lint passed.
+The dataset was available for the data tests. The first hosted build,
+public URL and live smoke checks are pending.
+
+Proposed commit — `Keep Vercel builds on Node 24`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

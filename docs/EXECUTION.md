@@ -7,7 +7,8 @@ guide controls the sequence below. Stop for review at every working step.
 **Current checkpoint · 23 Dec.** Phase 2.6A passed on Windows and
 production Neon. The schema is current and the catalogue and demo
 account counts match the expected initial state. Phase 2.6B covers
-Vercel deployment and live checks.
+Vercel deployment and live checks. The runtime target is Node 24.x.
+Confirm the selected version in the first hosted build log.
 A checked box means the acceptance check passed and the owner reviewed it.
 
 ## 22 Dec · Commerce API and first live order
