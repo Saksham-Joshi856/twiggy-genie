@@ -526,6 +526,42 @@ commerce tools remain pending Saksham's review.
 
 Proposed commit — `Add stateless Streamable HTTP MCP foundation and Bearer auth at /mcp`
 
+## 23 December · Phase 3.2 · Restaurant search and menu services
+
+Freebuff implemented the reusable service layer for the future
+`search_restaurants` and `get_menu` MCP tools. The brief names the tools and
+purposes only, so the typed argument and response contract is documented in
+`README.md` and uses the existing `under` / `upTo` budget mode.
+
+| File | Purpose |
+| --- | --- |
+| `src/commerce/restaurants.ts` | Pure saved-profile search grouping, deterministic ranking, pagination, menu retrieval and structured errors |
+| `src/lib/restaurants.ts` | Prisma-backed `searchRestaurants` and `getMenu` services with safe failure handling |
+| `src/lib/search-catalogue.ts` | Add `readRestaurantMenu` for one restaurant, including closed rows |
+| `src/commerce/quote.ts` | Share `deliveryMinutes` between `quoteCart` and menu ETA |
+| `test/restaurants.test.ts` | Cover grouping, ranking, limits, menu retrieval, diet/allergen/budget/ETA rules, availability and invalid IDs |
+| `test/restaurants-service.test.ts` | Cover Prisma service wiring, validation before reads and safe catalogue failures |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document the service contract, architecture, checks and pending work |
+
+Two test expectations were corrected during development: a ₹300 `upTo` cap
+correctly rejects a ₹300.01 dish, and a non-array `allergens` value correctly
+returns `MISSING_ALLERGEN_DATA` rather than `INVALID_INPUT`. An initial
+typecheck failed because `assert.equal`/`assert.ok` narrowed the outcome
+unions; the test helpers now use `assert.fail`. No MCP tool was registered,
+the REST handlers were not changed and no schema migration was needed.
+
+Automated checks: all 135 unit/API tests (21 new), 27 data tests, typecheck,
+lint and the production build passed locally on Node 24.24.0. `npm audit
+--omit=dev` still reports two high entries (mysql2 and its parent prisma) for
+one advisory, GHSA-f763-mv98-7rv9; the fix is the breaking `prisma@8.0.1`, so
+no upgrade was made. The advisory applies to MySQL connections under
+`NO_BACKSLASH_ESCAPES`; this app uses PostgreSQL through the Neon adapter and
+`mysql2` is only a Prisma CLI dependency. Live deployment, local `npm run dev`
+requests through `/mcp`, MCP Inspector and human review of Phase 3.2 remain
+pending.
+
+Proposed commit — `Add saved-profile restaurant and menu services`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

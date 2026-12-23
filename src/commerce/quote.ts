@@ -23,6 +23,11 @@ export function nonNegativeInt(n: number) {
   return Number.isSafeInteger(n) && n >= 0;
 }
 
+// Assume parallel prep and a constant travel speed of 20 km/h.
+export function deliveryMinutes(distanceKm: number, prepMinutes: number) {
+  return prepMinutes + Math.ceil(distanceKm * 60 / 20);
+}
+
 // Call this with trusted restaurant and dish records, never prices from the client.
 export function quoteCart(
   profile: Profile, restaurant: Restaurant, lines: Line[], limits: Limits = {}
@@ -56,9 +61,7 @@ export function quoteCart(
   const cap = Math.min(profile.budgetPaise, limits.maxPaise ?? profile.budgetPaise);
   if (totalPaise > cap) return { error: "OVER_BUDGET", totalPaise };
 
-  // Assume parallel prep and a constant travel speed of 20 km/h.
-  const travelMinutes = Math.ceil(restaurant.distanceKm * 60 / 20);
-  const etaMinutes = prepMinutes + travelMinutes;
+  const etaMinutes = deliveryMinutes(restaurant.distanceKm, prepMinutes);
   if (!Number.isSafeInteger(etaMinutes)) return { error: "INVALID_INPUT" };
   const deadline = Math.min(profile.maxDeliveryMinutes ?? Infinity, limits.maxMinutes ?? Infinity);
   if (etaMinutes > deadline) {

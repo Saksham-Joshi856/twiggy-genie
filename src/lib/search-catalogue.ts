@@ -24,6 +24,13 @@ export async function readSearchCatalogue(db: PrismaClient, city: string) {
   return mapMenus(menus);
 }
 
+// Read one restaurant, including a closed one, so the service can report
+// why it is unavailable instead of treating the ID as unknown.
+export async function readRestaurantMenu(db: PrismaClient, restaurantId: string) {
+  const menu = await db.restaurant.findUnique({ where: { id: restaurantId }, select });
+  return menu ? mapMenus([menu]) : null;
+}
+
 // Fail closed on incomplete records. In particular, never default missing
 // allergen data to an empty array or replace a valid spice level of zero.
 export function mapMenus(menus: Menu[]): SearchCatalogue {

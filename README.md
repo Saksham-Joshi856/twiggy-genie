@@ -713,10 +713,14 @@ does not run an AI agent, change a cart or place an order.
   Bearer authentication (`pat_` and `eval_`), Origin validation, `initialize`,
   `notifications/initialized`, `ping` and empty `tools/list` (`twiggy-genie`
   `0.1.0`). Live Vercel deployment of `/mcp` is pending.
+- Restaurant search and menu services (Phase 3.2, automated checks only) —
+  saved-profile-aware services in `src/commerce/restaurants.ts` and
+  `src/lib/restaurants.ts` for the future `search_restaurants` and `get_menu`
+  MCP tools. They are not registered as MCP tools yet.
 - Pending — the eight mandatory MCP commerce tools (`search_restaurants`,
   `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
-  `track_order`, `cancel_order`), restaurant/menu endpoints, Genie chat and
-  evaluation against the supplied intents.
+  `track_order`, `cancel_order`), MCP tool registration for the search and
+  menu services, Genie chat and evaluation against the supplied intents.
 
 ## Remote MCP server
 
@@ -792,13 +796,76 @@ per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
 Registration. External assistants or web connectors that mandate OAuth flows
 may require OAuth support or a local proxy/header configuration.
 
+### Restaurant search and menu services (Phase 3.2)
+
+Phase 3.2 adds the reusable service layer for the future `search_restaurants`
+and `get_menu` MCP tools. No MCP tool is registered yet, so `tools/list` still
+returns `[]` and `/mcp` authentication is unchanged. The brief names the two
+tools and their purposes but does not define argument or response field names;
+the contract below is this project's implementation choice. It reuses the
+existing `under` / `upTo` budget mode from the search and cart APIs.
+
+- **Pure rules** (`src/commerce/restaurants.ts`):
+  - `findRestaurants(catalogue, savedProfile, filters, options)` accepts
+    optional `city`, `cuisine`, `dishName`, `minRating`, `minSpice`,
+    `maxMinutes`, `quantity`, `vegOnly`, `diet`, `allergens`, `budgetRupees`
+    and `budgetMode`. `city` must match the saved city. The service merges
+    saved and requested diet (more restrictive wins), allergens (union),
+    budget (lower inclusive cap wins) and delivery minutes (lower limit wins).
+    It calls `validateSearch`, `findDishes`, `quoteCart` and `foodConflict`
+    through the existing rules, then groups eligible dishes by real restaurant
+    ID. Restaurants with no eligible dish are omitted. Restaurants rank by
+    fastest eligible ETA, lowest eligible total for the requested quantity,
+    then official restaurant ID. Dishes keep the `findDishes` order (ETA,
+    total, dish ID). Options are `limit` (default 5, 1-20), `offset` (default
+    0) and `dishesPerRestaurant` (default 5, 1-10). Totals always describe the
+    full match set. Money stays in integer paise (`pricePaise` per serving and
+    `totalPaise` for the requested quantity). Every output comes from the
+    catalogue; restaurant descriptions are never read.
+  - `findMenu(catalogue, savedProfile, restaurantId)` validates the `R001`
+    style ID (`INVALID_INPUT`), then returns `RESTAURANT_NOT_FOUND`,
+    `CITY_MISMATCH` or `RESTAURANT_CLOSED` as structured errors. It reads the
+    actual menu, keeps only dishes that pass the saved diet and declared
+    allergen checks with `foodConflict`, and sorts by official dish ID. Each
+    dish includes `dishId`, `name`, `kind`, `jainFriendly`, `spiceLevel`,
+    `pricePaise`, `prepMinutes`, `etaMinutes` and the exact declared
+    `allergens` array. `menuSize` counts every menu item and
+    `eligibleDishCount` counts the returned safe items. Missing allergen data
+    stays excluded. Prices stay in paise. Delivery minutes use the same
+    `deliveryMinutes` helper as `quoteCart`.
+- **Prisma service** (`src/lib/restaurants.ts`):
+  `searchRestaurants(db, savedProfile, filters, options)` reads open
+  restaurants in the saved city through `readSearchCatalogue`.
+  `getMenu(db, savedProfile, restaurantId)` reads one restaurant, including
+  closed ones, through `readRestaurantMenu` in
+  `src/lib/search-catalogue.ts`. Invalid input is rejected before any query.
+  Database errors, empty databases and malformed rows fail closed as
+  `CATALOGUE_UNAVAILABLE` without internal details. The saved profile comes
+  from the authenticated identity; there is no user ID argument.
+- **Errors**: structured `{ ok: false, error: { code, message } }` values with
+  codes `INVALID_INPUT`, `CITY_MISMATCH`, `UNSUPPORTED_ALLERGEN`,
+  `MISSING_ALLERGEN_DATA`, `RESTAURANT_NOT_FOUND`, `RESTAURANT_CLOSED` and
+  `CATALOGUE_UNAVAILABLE`.
+- **Automated checks only**: 21 new offline tests in `test/restaurants.test.ts`
+  and `test/restaurants-service.test.ts` cover grouping, deterministic
+  ranking, pagination and limits, menu retrieval, invalid and unknown IDs,
+  closed and out-of-city restaurants, empty results, diet and allergen
+  filtering, `under` versus `upTo` at exactly ₹300, saved budget and delivery
+  limits, missing allergen data and safe database failure handling.
+  `npm test` passes 135 tests, `npm run test:data` passes 27, and
+  `npm run typecheck`, `npm run lint` and `npm run build` pass. No local
+  `npm run dev` request, MCP Inspector call, live deployment or human review
+  of Phase 3.2 has been performed yet.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth
-with an empty tool registry (`tools/list` returns `[]`). The eight mandatory
-commerce tools will be added in the next MCP phase: `search_restaurants`,
-`get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
-`track_order` and `cancel_order`.
+with an empty tool registry (`tools/list` returns `[]`). Phase 3.2 adds the
+saved-profile-aware `findRestaurants` and `findMenu` services (see above), but
+does not register tools. The eight mandatory commerce tools still need their
+MCP registration and schema work: `search_restaurants`, `get_menu`,
+`add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and
+`cancel_order`.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -939,3 +1006,12 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   and updated documentation. All 114 unit/API tests, 27 data checks,
   typecheck, lint and the production build passed locally. Live deployment,
   MCP Inspector testing and the eight Phase 3.2 commerce tools remain pending.
+- 23 Dec 2026 — Freebuff implemented Phase 3.2: added the saved-profile-aware
+  restaurant search and menu services (`src/commerce/restaurants.ts`,
+  `src/lib/restaurants.ts`), a single-restaurant catalogue read and shared
+  delivery-minutes helper, plus 21 offline tests. All 135 unit/API tests, 27
+  data tests, typecheck, lint and the production build passed locally.
+  `npm audit --omit=dev` still reports two high entries from one `mysql2`
+  advisory through the Prisma CLI; no dependency upgrade was made. No MCP
+  tool registration, local server check, live deployment or human review has
+  happened yet.

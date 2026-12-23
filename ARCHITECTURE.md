@@ -190,7 +190,7 @@ flowchart TD
     MCP --> Auth["Bearer auth (pat_ / eval_)"]
     Auth --> DB[("Postgres")]
     MCP --> Server["Request-scoped McpServer"]
-    Server -. "Phase 3.2+" .-> Commerce["Commerce service"]
+    Server -. "Phase 3.3 tool registration (planned)" .-> Commerce["Commerce service"]
     API["Commerce HTTP API"] --> Commerce
     Commerce --> Rules["Food and cart rules"]
     Commerce --> DB
@@ -220,11 +220,71 @@ inside the same Next.js App Router project. Every request flows through:
    handles the JSON-RPC payload, enforces `Cache-Control: private, no-store`
    and `Vary: Authorization, Origin`, and closes both instances in `finally`.
 
-In Phase 3.1, `tools/list` returns `{ tools: [] }`. The eight mandatory
-commerce tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
-`preview_order`, `place_order`, `track_order`, `cancel_order`) will delegate
-to the shared commerce services in Phase 3.2 using the resolved `Identity`
-rather than any client-supplied user ID.
+In Phase 3.1, `tools/list` returns `{ tools: [] }`. Phase 3.2 added the shared
+search and menu services that the future `search_restaurants` and `get_menu`
+tools will call with the resolved `Identity` profile. Tool registration and
+the remaining commerce tools (`add_to_cart`, `view_cart`, `preview_order`,
+`place_order`, `track_order`, `cancel_order`) remain planned for Phase 3.3.
+
+## Restaurant search and menu services (Phase 3.2)
+
+```mermaid
+flowchart TD
+    Tool["Future MCP search_restaurants / get_menu (Phase 3.3)"] --> Service["src/lib/restaurants.ts"]
+    Service --> Resolve["resolveRestaurantSearch / resolveMenuRequest"]
+    Resolve -->|"invalid or unsafe"| Failure["Structured error"]
+    Service --> Read["readSearchCatalogue / readRestaurantMenu"]
+    Read --> Prisma[("Postgres via Neon adapter")]
+    Service --> Rules["findDishes → quoteCart → foodConflict"]
+    Rules --> Group["searchRestaurantsFromCatalogue (group, rank, page)"]
+    Rules --> Menu["menuFromCatalogue (safety filter, dish-ID sort)"]
+```
+
+`src/commerce/restaurants.ts` holds the pure rules and
+`src/lib/restaurants.ts` composes them with the existing Prisma catalogue
+reads. No MCP tool is registered in this phase and `/api/search` keeps its
+existing flat response.
+
+- **Saved profile first.** Both services take the authenticated owner's
+  `Preferences` as the source of identity and constraints. The search request
+  can narrow the saved diet, add exclusions, lower the budget or shorten the
+  delivery limit. It cannot broaden any saved limit or switch city; a
+  mismatched `city` returns `CITY_MISMATCH`. Requests are rejected before any
+  database read.
+- **One pricing and safety path.** `resolveRestaurantSearch` converts the
+  rupee request budget once into an inclusive paise cap (strict `under`
+  subtracts one paisa; `upTo` keeps the amount), then calls `validateSearch`.
+  `searchRestaurantsFromCatalogue` calls `findDishes`, which already calls
+  `quoteCart` and `foodConflict` for each dish. The budget mode spelling
+  `under` / `upTo` matches the REST search and cart APIs.
+- **Grouping and ranking.** Eligible dish rows are grouped by the real
+  restaurant ID from the catalogue map. A restaurant appears only when it has
+  at least one eligible dish. Restaurants sort by their fastest eligible ETA,
+  then their lowest eligible total for the requested quantity, then official
+  restaurant ID. Dishes keep the `findDishes` order: ETA, total, dish ID.
+  `limit` (default 5, max 20), `offset` (default 0) and
+  `dishesPerRestaurant` (default 5, max 10) only slice the output; totals and
+  per-restaurant `eligibleDishCount` always describe the full match set.
+  `pricePaise` stays the unit price and `totalPaise` reflects quantity.
+- **Menu availability and safety.** `readRestaurantMenu` reads one
+  restaurant without the `open: true` filter so a closed shop is reported as
+  `RESTAURANT_CLOSED` instead of unknown. The service checks the saved city
+  before closure (`CITY_MISMATCH`), validates the `R001` ID shape before any
+  query (`INVALID_INPUT`), and returns `RESTAURANT_NOT_FOUND` when the row is
+  missing. `menuFromCatalogue` keeps only dishes where `foodConflict` returns
+  null, so saved diet and declared allergens apply and missing allergen data
+  stays excluded. Dishes sort by official ID. Each dish reports the exact
+  declared allergen array from the catalogue; no safety claim is added.
+- **Shared ETA.** `deliveryMinutes(distanceKm, prepMinutes)` in
+  `src/commerce/quote.ts` is the single formula for travel minutes
+  (`ceil(km × 3)`) plus preparation. `quoteCart` and the menu service both use
+  it, so menu ETA and cart ETA cannot drift. `distanceKm` in output is rounded
+  to one decimal for display only.
+- **Failure boundary.** The Prisma service maps database errors, empty
+  databases and malformed catalogue rows to `CATALOGUE_UNAVAILABLE` with a
+  fixed message. The pure services return structured `{ ok: false, error }`
+  values instead of throwing. The future MCP adapter can pass an identity
+  profile directly; there is no caller-supplied user ID or raw SQL.
 
 ## Database design prepared in Phase 1B.2
 
