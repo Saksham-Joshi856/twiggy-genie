@@ -349,9 +349,9 @@ unless revoked. Signing out ends the current browser session only.
 The active list contains labels, IDs and dates. Creating and revoking
 tokens requires a signed-in browser and a matching Origin.
 
-Use `Authorization: Bearer <token>` for search and the cart routes. Both personal
-and evaluation tokens apply their owner's current profile. The remote
-`/mcp` endpoint is still pending.
+Use `Authorization: Bearer <token>` for search, the cart routes and `/mcp`. Both personal
+and evaluation tokens apply their owner's current profile. See
+[Remote MCP server](#remote-mcp-server) for endpoint and client details.
 
 To check session expiry, open the signed-in site in two tabs. Sign out
 in the second tab, then press **Search dishes** in the first. Expect a
@@ -378,7 +378,7 @@ The response from `POST /api/eval/token` is exactly `{"token":"..."}`. Search
 checks the saved profile even when the request asks for broader results.
 In this example the returned dishes must be vegetarian, exclude declared
 peanuts and cost at most 50,000 paise. A wrong or expired bearer returns
-HTTP 401. The remote MCP transport is still pending.
+HTTP 401. The same `eval_` token also authenticates requests to `/mcp`.
 
 `npm test` includes authentication, validation and isolation checks with
 an in-memory store. `npm run test:data` checks all six cities against the
@@ -709,8 +709,96 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Pending — restaurant and menu endpoints, MCP tools, chat
-  and evaluation against the supplied intents.
+- Remote MCP foundation (local) — stateless Streamable HTTP at `/mcp` with
+  Bearer authentication (`pat_` and `eval_`), Origin validation, `initialize`,
+  `notifications/initialized`, `ping` and empty `tools/list` (`twiggy-genie`
+  `0.1.0`). Live Vercel deployment of `/mcp` is pending.
+- Pending — the eight mandatory MCP commerce tools (`search_restaurants`,
+  `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
+  `track_order`, `cancel_order`), restaurant/menu endpoints, Genie chat and
+  evaluation against the supplied intents.
+
+## Remote MCP server
+
+Phase 3.1 exposes the remote MCP foundation at:
+
+- Production target (pending Phase 3 deploy): `https://twiggy-genie-ebon.vercel.app/mcp`
+- Local development: `http://localhost:3000/mcp`
+
+### Transport and Vercel compatibility
+
+- **Transport**: Official `@modelcontextprotocol/sdk` (`WebStandardStreamableHTTPServerTransport`)
+  over HTTP `POST` in stateless JSON-response mode (`sessionIdGenerator: undefined`,
+  `enableJsonResponse: true`).
+- **Runtime**: Next.js App Router Route Handler (`src/app/mcp/route.ts`) pinned to
+  `runtime = "nodejs"` and `dynamic = "force-dynamic"`.
+- **Stateless serverless lifecycle**: Every `POST /mcp` request creates a fresh
+  `McpServer` (`name: "twiggy-genie"`, `version: "0.1.0"`) and transport,
+  handles the JSON-RPC message(s), and closes both in `finally`. There is no
+  in-memory session map or persistent SSE stream across Vercel invocations.
+- **HTTP methods and caching**: Authenticated `POST` is supported (`200` for
+  requests, `202` for notifications). Authenticated `GET`, `DELETE`, `PUT` and
+  `PATCH` return `405 Method Not Allowed` with `Allow: POST`. Every response
+  sets `Cache-Control: private, no-store` and `Vary: Authorization, Origin`.
+- **Origin policy**: Requests without an `Origin` header (CLI, desktop and
+  server-to-server MCP clients) are permitted. When an `Origin` header is
+  present, only valid HTTP(S) origins matching the server's public origin are
+  permitted; mismatches and `"null"` origins return `403 Forbidden`.
+
+### Authentication and token usage
+
+`/mcp` requires `Authorization: Bearer <token>` on every request (browser
+session cookies with `web_` tokens are never accepted on `/mcp`):
+
+- **Personal access tokens (`pat_<token>`)**: Mint in **Profile → Manage API tokens**
+  while signed in, then pass `Authorization: Bearer pat_<your-token>`.
+- **Evaluation tokens (`eval_<token>`)**: Mint via `POST /api/eval/token`, then
+  pass `Authorization: Bearer eval_<your-token>`.
+- **Failure handling**: Missing, malformed, unknown, expired, revoked, `web_`
+  and kind-mismatched credentials return HTTP `401` with a `WWW-Authenticate: Bearer`
+  challenge. Database outages fail closed with HTTP `503` without leaking
+  internal details.
+
+### Local MCP testing
+
+Start the development server (`npm run dev`), then initialize, ping and list tools
+against `http://localhost:3000/mcp` using an evaluation or personal placeholder token:
+
+```powershell
+$base = 'http://localhost:3000'
+$profile = '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
+$token = (Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $profile).token
+$headers = @{
+  Authorization = "Bearer $token"
+  Accept        = 'application/json, text/event-stream'
+}
+
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-check","version":"1.0.0"}}}'
+Invoke-WebRequest -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}' | Select-Object StatusCode
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"ping"}'
+Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
+```
+
+### MCP Inspector and external clients
+
+1. Start MCP Inspector (`npx @modelcontextprotocol/inspector`).
+2. Select **Streamable HTTP** transport.
+3. Set the URL to `http://localhost:3000/mcp` (or `https://twiggy-genie-ebon.vercel.app/mcp` once deployed).
+4. Add custom header `Authorization: Bearer pat_<your-token>` (or `eval_<your-token>`).
+5. Connect and inspect `ping` and `tools/list` (`[]` in Phase 3.1).
+
+Note on external assistants: Twiggy Genie's `/mcp` endpoint authenticates with
+per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
+Registration. External assistants or web connectors that mandate OAuth flows
+may require OAuth support or a local proxy/header configuration.
+
+### Current status and remaining tools
+
+Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth
+with an empty tool registry (`tools/list` returns `[]`). The eight mandatory
+commerce tools will be added in the next MCP phase: `search_restaurants`,
+`get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
+`track_order` and `cancel_order`.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -844,3 +932,10 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   his terminal and SQL output. No preview was linked to multiple orders.
   Saksham also confirmed separate browser sign-ins and repeated the
   search and session checks without creating a second order.
+- 23 Dec 2026 — Antigravity implemented Phase 3.1: installed
+  `@modelcontextprotocol/sdk@1.32.3` and added the stateless Streamable HTTP
+  `/mcp` foundation (`src/app/mcp/route.ts`, `src/mcp/auth.ts`,
+  `src/mcp/server.ts`, `src/mcp/handler.ts`), 14 MCP auth/protocol tests,
+  and updated documentation. All 114 unit/API tests, 27 data checks,
+  typecheck, lint and the production build passed locally. Live deployment,
+  MCP Inspector testing and the eight Phase 3.2 commerce tools remain pending.

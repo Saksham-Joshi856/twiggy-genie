@@ -29,6 +29,7 @@
     "demo:data": "node examples/catalogue.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/adapter-neon": "7.10.1",
     "@prisma/client": "7.10.1",
     "dotenv": "18.0.10",

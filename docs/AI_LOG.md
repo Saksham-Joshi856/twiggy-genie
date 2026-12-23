@@ -490,6 +490,42 @@ revision, Node version or environment variable settings.
 
 Proposed commit — `Check search, login and checkout on a deployed site`
 
+## 23 Dec 2026 · Phase 3.1 · Remote MCP server foundation
+
+Antigravity installed `@modelcontextprotocol/sdk@1.32.3` and implemented the
+stateless Streamable HTTP foundation at `/mcp` (`src/app/mcp/route.ts` on
+`runtime = "nodejs"`, `dynamic = "force-dynamic"`). Each `POST` request
+validates any present `Origin` header, authenticates `pat_` and `eval_`
+Bearer tokens via `AccountStore.resolve` (rejecting cookies, `web_` tokens,
+revoked/expired tokens and kind mismatches with `401` and a `WWW-Authenticate: Bearer`
+challenge, and failing closed with `503` on storage errors), and creates a
+request-scoped `McpServer` (`twiggy-genie` `0.1.0`, `capabilities: { tools: {} }`)
+paired with `WebStandardStreamableHTTPServerTransport` (`sessionIdGenerator: undefined`,
+`enableJsonResponse: true`). `GET`, `DELETE`, `PUT` and `PATCH` return `405`
+with `Allow: POST` so stateless clients do not hold open SSE streams.
+
+| File | Purpose |
+| --- | --- |
+| `package.json`, `package-lock.json` | Install `@modelcontextprotocol/sdk@1.32.3` |
+| `src/mcp/auth.ts` | Validate Bearer `pat_`/`eval_` tokens against `AccountStore` |
+| `src/mcp/server.ts` | Construct fresh request-scoped `McpServer` (`twiggy-genie` `0.1.0`) |
+| `src/mcp/handler.ts` | Enforce Origin policy, stateless `POST` dispatch, `Cache-Control: private, no-store` and cleanup |
+| `src/app/mcp/route.ts` | Mount `/mcp` on Node.js runtime (`POST`, `GET`, `DELETE`, `PUT`, `PATCH`) |
+| `test/mcp-auth.test.ts` | Cover Bearer auth, token kinds, expiry/revocation, DB failures and identity isolation |
+| `test/mcp-protocol.test.ts` | Cover SDK client `initialize`, negotiation, `ping`, `tools/list`, methods and Origin checks |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document Phase 3.1 endpoint, auth, testing, status and log |
+
+An initial `npm run typecheck` caught an inferred `{ cookie?: undefined }`
+union in `test/mcp-auth.test.ts`; typing the array explicitly resolved it.
+In the automated suite, 114 unit/API tests (including 14 new MCP tests),
+27 data tests, `typecheck`, `lint` and `next build` passed. `npm audit --omit=dev`
+reported two existing high-severity advisories on `prisma -> mysql2@3.24.4`
+and none on `@modelcontextprotocol/sdk@1.32.3`. Live deployment, local
+manual `dev` server MCP requests, MCP Inspector verification and Phase 3.2
+commerce tools remain pending Saksham's review.
+
+Proposed commit — `Add stateless Streamable HTTP MCP foundation and Bearer auth at /mcp`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

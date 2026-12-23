@@ -180,23 +180,51 @@ and checkout estimates consistent. Search uses the stored open flag.
 The importer preserves the supplied hours. Query filters are explicit.
 Only the offline checks read intent expectations.
 
-## Planned request flow with MCP
+## Remote MCP foundation (Phase 3.1)
 
 ```mermaid
 flowchart TD
-    UI["Genie chat and cart"] --> Agent["Server-side agent"]
-    Agent --> MCP["Streamable HTTP /mcp"]
-    Client["External MCP client"] --> MCP
-    MCP --> Commerce["Commerce service"]
+    UI["Genie chat and cart"] --> Agent["Server-side agent (planned)"]
+    Agent --> MCP["Stateless Streamable HTTP /mcp"]
+    Client["External MCP client / Inspector"] --> MCP
+    MCP --> Auth["Bearer auth (pat_ / eval_)"]
+    Auth --> DB[("Postgres")]
+    MCP --> Server["Request-scoped McpServer"]
+    Server -. "Phase 3.2+" .-> Commerce["Commerce service"]
     API["Commerce HTTP API"] --> Commerce
     Commerce --> Rules["Food and cart rules"]
-    Commerce --> DB[("Postgres")]
+    Commerce --> DB
 ```
 
-Use one Node app for the three components. The agent calls the same remote tools
-as an external client. Commerce loads prices, food tags and ownership from the
-database. Clients supply dish IDs, quantities and optional request limits. Restaurant prose
-does not belong in a policy decision or an instruction to the agent.
+`src/app/mcp/route.ts` mounts `/mcp` on the Node.js runtime (`dynamic = "force-dynamic"`)
+inside the same Next.js App Router project. Every request flows through:
+
+1. **Origin validation** (`src/mcp/handler.ts`): Requests without an `Origin`
+   header (CLI, desktop and proxy MCP clients) are allowed. Present `Origin`
+   headers must parse as valid HTTP(S) origins matching the server's public
+   origin; mismatches and `"null"` origins fail with `403`.
+2. **Bearer authentication** (`src/mcp/auth.ts`): Accepts only `Authorization: Bearer <token>`
+   with `pat_` (personal) or `eval_` (evaluation) prefixes, hashes with SHA-256,
+   and resolves via `AccountStore.resolve(hash, kind)`. Web session tokens (`web_`),
+   browser cookies, revoked/expired tokens, missing profiles and token-kind
+   mismatches fail closed with `401` and a `WWW-Authenticate: Bearer` challenge.
+   Storage errors return `503` without leaking internal details. Raw tokens are
+   never stored, logged or copied into `authInfo.token`.
+3. **Stateless transport lifecycle** (`src/mcp/handler.ts`, `src/mcp/server.ts`):
+   Only `POST` is accepted (`GET`, `DELETE`, `PUT` and `PATCH` return `405`
+   with `Allow: POST` so clients like `StreamableHTTPClientTransport` do not
+   open dangling SSE streams on serverless functions). Each `POST` constructs
+   a fresh `McpServer` (`name: "twiggy-genie"`, `version: "0.1.0"`,
+   `capabilities: { tools: {} }`) and `WebStandardStreamableHTTPServerTransport`
+   with `sessionIdGenerator: undefined` and `enableJsonResponse: true`,
+   handles the JSON-RPC payload, enforces `Cache-Control: private, no-store`
+   and `Vary: Authorization, Origin`, and closes both instances in `finally`.
+
+In Phase 3.1, `tools/list` returns `{ tools: [] }`. The eight mandatory
+commerce tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
+`preview_order`, `place_order`, `track_order`, `cancel_order`) will delegate
+to the shared commerce services in Phase 3.2 using the resolved `Identity`
+rather than any client-supplied user ID.
 
 ## Database design prepared in Phase 1B.2
 
