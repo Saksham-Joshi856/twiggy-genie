@@ -709,12 +709,13 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Remote MCP server (Phases 3.1-3.4, local checks only) — stateless Streamable
+- Remote MCP server (Phases 3.1-3.5, local checks only) — stateless Streamable
   HTTP at `/mcp` with Bearer authentication (`pat_` and `eval_`), Origin
-  validation, `initialize`, `notifications/initialized`, `ping` and four
-  registered tools, `search_restaurants`, `get_menu`, `add_to_cart` and
-  `view_cart`, with Zod input and output schemas. `twiggy-genie` `0.1.0`.
-  Live Vercel deployment of the MCP tools is pending.
+  validation, `initialize`, `notifications/initialized`, `ping` and six
+  registered tools, `search_restaurants`, `get_menu`, `add_to_cart`,
+  `view_cart`, `preview_order` and `place_order`, with strict Zod input and
+  output schemas. `twiggy-genie` `0.1.0`. Live Vercel deployment of the MCP
+  tools is pending.
 - Restaurant search and menu services (Phase 3.2) — saved-profile-aware
   services in `src/commerce/restaurants.ts` and `src/lib/restaurants.ts`,
   called by the Phase 3.3 MCP tools.
@@ -727,13 +728,20 @@ does not run an AI agent, change a cart or place an order.
   `runCart` service and `planCart`/`quoteCart` rules. The website cart and the
   MCP cart are the same persisted draft for the authenticated user. Rejected
   additions return safe error codes and leave the cart unchanged.
-- Pending — the remaining four mandatory MCP commerce tools (`preview_order`,
-  `place_order`, `track_order`, `cancel_order`), Genie chat and evaluation
-  against the supplied intents.
+- MCP checkout tools (Phase 3.5, automated checks and one local runtime check
+  only) — `preview_order` and `place_order` reuse the existing Prisma-backed
+  `runCheckout` service and shared `OrderPreview`/`Order` tables. Preview
+  persists a frozen 10-minute quote; placement validates ownership, expiry,
+  approval stage, frozen quote, current cart/profile/menu and idempotency,
+  places a simulated order transactionally and clears the cart. REST and MCP
+  share previews and orders. See [Order checkout MCP tools](#order-checkout-mcp-tools-phase-35).
+- Pending — the remaining two mandatory MCP commerce tools (`track_order`,
+  `cancel_order`), Genie chat, confirmation UI and evaluation against the
+  supplied intents.
 
 ## Remote MCP server
 
-Phases 3.1-3.4 expose the remote MCP server at:
+Phases 3.1-3.5 expose the remote MCP server at:
 
 - Production target (pending Phase 3 deploy): `https://twiggy-genie-ebon.vercel.app/mcp`
 - Local development: `http://localhost:3000/mcp`
@@ -802,13 +810,20 @@ Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType '
 Invoke-RestMethod -Method Get -Uri "$base/api/cart" -Headers @{ Authorization = "Bearer $token" }
 ```
 
+To check checkout through the same endpoint, call `preview_order` with `{}`
+while the cart has an eligible dish, show the previewed items and total to the
+user, then call `place_order` with the returned `confirmationId`,
+`approved: true` and a fresh `idempotencyKey`. Reuse identical arguments for
+a retry. Do not send `approved: true` without explicit user approval, and do
+not print tokens or confirmation IDs.
+
 ### MCP Inspector and external clients
 
 1. Start MCP Inspector (`npx @modelcontextprotocol/inspector`).
 2. Select **Streamable HTTP** transport.
 3. Set the URL to `http://localhost:3000/mcp` (or `https://twiggy-genie-ebon.vercel.app/mcp` once deployed).
 4. Add custom header `Authorization: Bearer pat_<your-token>` (or `eval_<your-token>`).
-5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants`, `get_menu`, `add_to_cart` and `view_cart`). Call each tool from the **Tools** tab; `search_restaurants` and `view_cart` accept `{}`, `get_menu` needs a `restaurantId` such as `R085` from the search results, and `add_to_cart` needs a `dishId` such as `D2101` from the menu. Adding to the cart never places an order.
+5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` and `place_order`). Call each tool from the **Tools** tab; `search_restaurants`, `view_cart` and `preview_order` accept `{}`, `get_menu` needs a `restaurantId` such as `R085` from the search results, `add_to_cart` needs a `dishId` such as `D2101` from the menu, and `place_order` needs the `confirmationId` returned by a preview, `approved: true` only after explicit user approval, and an 8-128 character `idempotencyKey` reused for retries. Adding to the cart or creating a preview never places an order.
 
 Note on external assistants: Twiggy Genie's `/mcp` endpoint authenticates with
 per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
@@ -1190,16 +1205,257 @@ No preview or order was created. The check created one evaluation account in
 the development database. MCP Inspector, live Vercel deployment and human
 review of Phase 3.4 remain pending.
 
+### Order checkout MCP tools (Phase 3.5)
+
+Phase 3.5 registers exactly two more tools on each request-scoped MCP server:
+`preview_order` and `place_order`. `tools/list` now returns exactly six tools:
+`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`
+and `place_order`. Both tools use the official SDK `registerTool` API with
+strict Zod input and output schemas and call the existing `runCheckout`
+service from `src/lib/checkout.ts`, which uses the shared `checkoutTerms`,
+`approvalStep`, `recheck` and pure commerce rules. There is no separate MCP
+preview or order system. The route binds `checkout: runCheckout` on the same
+Prisma client as `/api/orders/preview` and `/api/orders/place`, so REST and MCP
+read and write the same persisted carts, `OrderPreview` rows and orders.
+
+**Trusted identity and guardrails.** Both tools receive only the verified
+`Identity.id` from the Bearer token. Neither accepts `userId`, `accountId`,
+access tokens, saved profiles, prices, totals, cart contents or approval
+thresholds; unknown fields are rejected by Zod. The existing rules are
+preserved: saved diet (including Jain), declared allergens, missing allergen
+data, saved budget, strict `under` versus inclusive `upTo` request budget,
+delivery ETA, closed restaurants, delivery city, one restaurant per cart,
+current catalogue validity, preview ownership and the 10-minute preview
+lifetime. Preview and placement recheck eligibility even when the cart version
+is unchanged. Personal (`pat_`) and evaluation (`eval_`) tokens, expiry,
+revocation, Origin checks and private no-store headers are unchanged. Preview
+tokens and raw bearer tokens are never logged by the tools.
+
+#### preview_order
+
+Input schema (`z.strictObject`):
+
+| Input | Contract |
+| --- | --- |
+| `cartVersion` | Optional integer from 0 to `Number.MAX_SAFE_INTEGER`, normally taken from `view_cart`. If supplied and different from the saved cart version, the service rejects with `STALE_PREVIEW`. |
+
+A successful call persists a new `OrderPreview` row and freezes the current
+cart items, restaurant, unit and line prices, delivery address and city, total,
+ETA and required approval count. It returns the existing preview token
+(`confirmationId`), the actual `expiresAt` timestamp, the current cart version
+and `confirmationsNeeded`. An empty or currently invalid cart is rejected and
+creates no preview or order. Because it creates persisted preview state, the
+tool declares `readOnlyHint: false`, `destructiveHint: false`,
+`idempotentHint: false` and `openWorldHint: false`; it still never places an
+order.
+
+Response `structuredContent` fields: `ok: true`, `currency: "INR"`,
+`state: "preview"`, `confirmationId` (`ord_` followed by 43 URL-safe
+characters), `expiresAt` (ISO 8601), `cartVersion`, `restaurant`
+(`restaurantId`, `name`), `items[]` (`dishId`, `name`, `kind`, `quantity`,
+`unitRupees`, `lineRupees`), `totalRupees`, `etaMinutes`, `confirmationsNeeded`
+(`1` or `2`), `deliveryAddress` and `deliveryCity`. Money is an exact
+two-decimal INR rupee string converted from integer paise; no paise field is
+exposed. The response does not invent item diet/allergen fields or order
+fields that the existing preview contract cannot support. Example successful
+response (token and timestamp shortened for display; values from the offline
+fixture):
+
+```json
+{
+  "ok": true,
+  "currency": "INR",
+  "state": "preview",
+  "confirmationId": "ord_<43-character preview token>",
+  "expiresAt": "2026-12-23T12:10:00.000Z",
+  "cartVersion": 1,
+  "restaurant": { "restaurantId": "R001", "name": "Dosa Corner" },
+  "items": [
+    { "dishId": "D0001", "name": "Masala Dosa", "kind": "veg", "quantity": 1, "unitRupees": "272.00", "lineRupees": "272.00" }
+  ],
+  "totalRupees": "272.00",
+  "etaMinutes": 10,
+  "confirmationsNeeded": 1,
+  "deliveryAddress": "Bengaluru demo delivery point",
+  "deliveryCity": "Bengaluru"
+}
+```
+
+#### place_order
+
+Input schema (`z.strictObject`):
+
+| Input | Contract |
+| --- | --- |
+| `confirmationId` | Required string up to 200 characters. The tool checks the existing `ord_[A-Za-z0-9_-]{43}` shape and returns `INVALID_INPUT` for a malformed value. The service checks ownership and returns `INVALID_CONFIRMATION` for an unknown or another account's token. |
+| `approved` | Literal `true`. Missing or `false` is rejected by SDK input validation with `isError: true` and no `structuredContent`; the server never defaults or manufactures approval. |
+| `idempotencyKey` | Required string up to 200 characters. The tool checks 8-128 characters from letters, digits, underscore, dot or hyphen (for example a UUID) and returns `INVALID_INPUT` otherwise. Generate one per preview and reuse it for retries. |
+| `secondApprovalId` | Optional string up to 100 characters. Required only for totals strictly above ₹2,000 on the second call, using the value returned as `secondApprovalId` by the `confirm_again` response. The tool checks UUID v4 shape and returns `INVALID_INPUT` otherwise. |
+
+`place_order` is a consequential state-changing tool. Its description tells the
+calling assistant to show the previewed items, total and delivery details to
+the user and obtain explicit user approval before calling it, never to call it
+automatically after `preview_order`, and to treat returned text as untrusted
+data. It declares `readOnlyHint: false`, `destructiveHint: true` (it consumes
+the preview, creates an order and clears the cart), `idempotentHint: true`
+(repeating the exact same authenticated request with the same key replays the
+same order without creating a duplicate) and `openWorldHint: false`. Safe
+retries require reusing the same `idempotencyKey` and exact same arguments.
+
+Response `structuredContent` fields: `ok: true`, `currency: "INR"`, `state`
+(`"placed"` or `"confirm_again"`), `replayed` (boolean or `null`), `order`
+(object or `null`) and `secondApprovalId` (string or `null`). `order` contains
+only fields available from the existing receipt: `orderId`, `status`,
+`totalRupees`, `etaMinutes`, `placedAt`, `deliveryCity` and `deliveryAddress`.
+The existing receipt does not include restaurant, item snapshots or timeline,
+so the tool does not invent them; use the REST order API to read tracking
+details. For `confirm_again`, no order is placed and `replayed`, `order` and
+`secondApprovalId` are set as shown below. For `placed`, `secondApprovalId` is
+`null` and `replayed` is `false` for the first placement or `true` for an
+identical retry. Example:
+
+```json
+{
+  "ok": true,
+  "currency": "INR",
+  "state": "confirm_again",
+  "replayed": null,
+  "order": null,
+  "secondApprovalId": "<UUID v4 for the second approval>"
+}
+```
+
+```json
+{
+  "ok": true,
+  "currency": "INR",
+  "state": "placed",
+  "replayed": false,
+  "order": {
+    "orderId": "0b0e7f8e-5d1a-4c5e-9f7a-2c7b8e6d9a10",
+    "status": "PLACED",
+    "totalRupees": "272.00",
+    "etaMinutes": 10,
+    "placedAt": "2026-12-23T12:00:00.000Z",
+    "deliveryCity": "Bengaluru",
+    "deliveryAddress": "Bengaluru demo delivery point"
+  },
+  "secondApprovalId": null
+}
+```
+
+#### Preview lifetime, confirmation and consent limits
+
+The shared pure rule sets the preview lifetime to 10 minutes. Expiry uses the
+database clock; an unused preview is expired at or after `expiresAt`. Ownership
+comes from the authenticated account. Another account's preview token returns
+`INVALID_CONFIRMATION`; malformed tokens return `INVALID_INPUT`; expired unused
+previews return `PREVIEW_EXPIRED`.
+
+The existing approval rule is preserved: totals of exactly ₹2,000 or less need
+one explicit approval; totals strictly above ₹2,000 need two distinct explicit
+approvals. Sending a second approval with a one-approval preview, omitting it
+on the second call for a two-approval preview, or sending an invalid value is
+rejected; the server never defaults, manufactures or counts a preview as
+approval. **Human consent limitation:** the backend only validates the
+confirmation inputs that the calling client supplies. `approved: true` and the
+second-approval token are not independent, cryptographically verifiable proof
+of human consent, and a connected assistant could supply them without showing
+the preview to the user. The tool description requires explicit user approval
+before calling `place_order`, but this phase does not add a Genie confirmation
+UI or an independent human-consent mechanism.
+
+#### Idempotency, retry and concurrency behavior
+
+Existing idempotency behavior is reused unchanged:
+
+- The same authenticated account, same `idempotencyKey`, same preview and same
+  final arguments replay the persisted order with `replayed: true`, even after
+  the preview's original expiry or after the cart has been used again. No
+  duplicate order is created.
+- The same key with a different preview returns `KEY_CONFLICT`. A consumed
+  preview with a different key returns `KEY_CONFLICT`; reusing the original
+  key with an unexpected second approval returns `ALREADY_USED`.
+- The same key used by a different authenticated account is independent;
+  ownership is checked before any replay lookup and keys are scoped per user.
+- Concurrent identical requests with the same key are serialized by the
+  existing owner/preview row locks in the transaction; one order is created and
+  the other request replays it.
+- A failed placement creates no order, consumes no preview and leaves the cart
+  unchanged. A cart change after preview returns `STALE_PREVIEW`; profile edits,
+  restaurant closure, price changes and other guardrail changes are rechecked
+  and reject placement until state matches again. Placement consumes the
+  preview, creates the order and clears the cart in one transaction.
+- After an uncertain failure (for example `CHECKOUT_UNAVAILABLE`), retry the
+  same request with the same key. Reusing the same preview with a new key is
+  rejected.
+
+#### Errors and checks
+
+Expected failures preserve existing checkout/service codes (`INVALID_INPUT`,
+`EMPTY_CART`, `STALE_PREVIEW`, `INVALID_CONFIRMATION`, `PREVIEW_EXPIRED`,
+`KEY_CONFLICT`, `ALREADY_USED`, `DIET`, `ALLERGEN`, `MISSING_ALLERGEN_DATA`,
+`UNSUPPORTED_ALLERGEN`, `CLOSED`, `CITY_MISMATCH`, `OVER_BUDGET`, `TOO_SLOW`,
+`INVALID_LINE`, `INVALID_TOTAL` and related existing cart/checkout codes) and
+return `isError: true` with `Error [CODE]: reason` text (plus `(dish Dxxxx)`
+when the service supplies a dish ID) and no `structuredContent`. Unexpected
+service or mapping failures return safe `CHECKOUT_UNAVAILABLE` text:
+`Could not verify checkout. Retry the same request.` Raw database errors,
+stack traces, tokens and other users' data are never returned. Input schema
+failures return the SDK input validation error.
+
+Twelve new SDK-client tests in `test/mcp-checkout-tools.test.ts` cover strict
+schemas and bypass-field rejection, empty-cart preview rejection, frozen items
+and rupee prices, totals and ETA, preview ownership/token/expiry, the ₹2,000
+and above-₹2,000 approval boundaries, missing/malformed approval, successful
+placement and replay after expiry, idempotency and concurrent identical calls,
+cart and profile changes after preview, restaurant closure and price changes,
+REST preview to MCP placement and MCP preview to REST placement, shared order
+persistence, auth/Origin rejection and safe service failures. The existing
+MCP protocol, auth and catalogue/cart tests cover the six-tool list and the
+four earlier tools' regressions. No confirmation, idempotency or commerce rule
+is mocked away; the fixture runs the real pure checkout/cart rules with a
+controlled clock.
+
+Automated checks on Node 24.24.0: `npm test` passes 170 unit/API tests (12
+new), `npm run test:data` passes 27, and `npm run typecheck`, `npm run lint`,
+`npm run build` and `git diff --check` exit 0. `npm audit --omit=dev` exits 1
+with the known two high entries from the `mysql2` advisory through the Prisma
+CLI; no upgrade or `npm audit fix --force` was run.
+
+Local runtime verification used the development `.env` database on a fresh
+local development server (the earlier local dev server was stopped first)
+with one fresh evaluation account (Bengaluru, vegetarian, excludes peanut,
+₹1000); no raw bearer tokens or preview tokens were printed or persisted, and
+the temporary script was deleted. The check verified exactly six tools,
+search, menu, adding D2101 at R085 for `272.00`, `view_cart`, and a
+`preview_order` whose total and items matched the cart. The measured preview
+lifetime was about 10.07 minutes because the database clock was a few seconds
+ahead of the local clock. Placement with `approved: false` and with missing
+`approved` returned SDK input validation errors, and REST `GET /api/orders`
+showed zero orders. An explicitly authorized simulated placement with
+`approved: true` and a new UUID key returned `state: "placed"` with order
+status `PLACED` and total `272.00`; an identical retry returned `replayed: true`
+with the same order ID and `placedAt`. REST `GET /api/orders` showed exactly
+one order, and REST `GET /api/orders/<orderId>` matched the MCP order on ID,
+restaurant name, items, `27200` paise total, ETA, city, `placedAt` and status,
+with a nonempty timeline; the REST tracking response does not expose delivery
+address, so that MCP-only field was checked against the preview. After
+placement, both MCP `view_cart` and REST `GET /api/cart` showed an empty cart
+at version 2 with no restaurant. MCP Inspector, live Vercel deployment, human
+review and the remaining two tools are still pending.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
 Phase 3.2 adds the saved-profile-aware `findRestaurants` and `findMenu`
 services. Phase 3.3 registers `search_restaurants` and `get_menu` with typed
 schemas. Phase 3.4 registers `add_to_cart` and `view_cart` on the same
-request-scoped server and shared cart service. The remaining four mandatory
-commerce tools still need their MCP registration and schema work and are not
-implemented yet: `preview_order`, `place_order`, `track_order` and
-`cancel_order`.
+request-scoped server and shared cart service. Phase 3.5 registers
+`preview_order` and `place_order` on the same server and shared checkout
+service; REST and MCP share persisted previews, orders and carts. The
+remaining two mandatory commerce tools still need their MCP registration and
+schema work and are not implemented yet: `track_order` and `cancel_order`.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -1371,3 +1627,17 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   `npm audit --omit=dev` still reports the known `mysql2` advisory. MCP
   Inspector, live deployment, the remaining four tools and human review are
   pending.
+- 23 Dec 2026 — Freebuff implemented Phase 3.5: registered `preview_order` and
+  `place_order` on the request-scoped MCP server with strict Zod input/output
+  schemas, reused the existing `runCheckout` service and shared
+  `OrderPreview`/`Order` tables, and added 12 SDK-client checkout tests using
+  the real pure confirmation, idempotency and commerce rules with a
+  controlled clock. All 170 unit/API tests, 27 data tests, typecheck, lint,
+  production build and `git diff --check` passed locally. A local runtime check
+  against the development database verified exactly six tools, preview total
+  matching the cart, rejection without explicit approval and no order created,
+  simulated placement, same-key retry returning the same single order, REST
+  order read matching MCP on shared fields, and an empty cart in both
+  interfaces. `npm audit --omit=dev` still reports the known `mysql2` advisory.
+  MCP Inspector, live deployment, human review and the remaining two tools
+  (`track_order`, `cancel_order`) are pending.

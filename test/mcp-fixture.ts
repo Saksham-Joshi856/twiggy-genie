@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { digest } from "../src/auth/credentials.ts";
 import { emptyCart, planCart, type CartDish, type CartService, type Draft } from "../src/commerce/cart.ts";
+import {
+  approvalStep,
+  checkoutTerms,
+  expired,
+  failure,
+  previewLifetimeMs,
+  recheck,
+  stale,
+  type CheckoutResult,
+  type CheckoutService,
+  type Receipt
+} from "../src/commerce/checkout.ts";
 import type { MenuItem, Restaurant } from "../src/commerce/catalogue.ts";
 import type { Preferences } from "../src/commerce/preferences.ts";
 import {
@@ -88,41 +101,95 @@ export function catalogueServices(
     async getMenu(profile: Preferences, restaurantId: unknown): Promise<RestaurantMenuOutcome> {
       return findMenu(catalogue, profile, restaurantId);
     },
-    // Protocol and auth tests never call cart tools. Cart tests inject a real
-    // in-memory cart through servicesFor/cartForStore.
-    cart: cart ?? (async () => { throw new Error("Cart service is not configured for this test"); })
+    // Protocol and auth tests never call cart or checkout tools. Cart and
+    // checkout tests inject real in-memory services through servicesFor.
+    cart: cart ?? (async () => { throw new Error("Cart service is not configured for this test"); }),
+    checkout: async () => { throw new Error("Checkout service is not configured for this test"); }
   };
 }
 
-const storeCarts = new WeakMap<AccountStore, CartService>();
+export type MemoryOrder = {
+  id: string;
+  userId: string;
+  previewId: string;
+  restaurantId: string;
+  totalPaise: number;
+  etaMinutes: number;
+  placedAt: string;
+  status: string;
+  deliveryCity: string;
+  deliveryAddress: string;
+  items: { dishId: string; dishName: string; unitPricePaise: number; quantity: number }[];
+};
+
+type MemoryPreview = {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  cartId: string;
+  snapshot: unknown;
+  cartVersion: number;
+  createdAt: Date;
+  expiresAt: Date;
+  consumedAt: Date | null;
+  confirmationsNeeded: number;
+  confirmationsCompleted: number;
+  secondApprovalId: string | null;
+  idempotencyKeyHash: string | null;
+  totalPaise: number;
+  deliveryCity: string;
+  deliveryAddress: string;
+};
+
+type MemoryState = {
+  drafts: Map<string, Draft>;
+  previews: MemoryPreview[];
+  orders: MemoryOrder[];
+  clock: { now: Date };
+};
+
+type MemoryContext = MemoryState & {
+  users: Map<string, Identity & { email?: string; passwordHash?: string }>;
+  cart: CartService;
+  checkout: CheckoutService;
+};
+
+const storeContexts = new WeakMap<AccountStore, MemoryContext>();
+
+function contextFor(store: AccountStore): MemoryContext {
+  const context = storeContexts.get(store);
+  if (!context) throw new Error("Unknown memory store");
+  return context;
+}
 
 // The in-memory cart runs the real planCart/cartView rules and stores one draft
-// per authenticated user ID, like the Prisma-backed runCart service.
+// per authenticated user ID, like the Prisma-backed runCart service. Mutable
+// catalogue fields are read live so tests can simulate price or closure changes.
 function createMemoryCart(
   profiles: { get(userId: string): { profile: Preferences } | undefined },
+  drafts: Map<string, Draft>,
   catalogue = toolCatalogue
 ): CartService {
-  const drafts = new Map<string, Draft>();
   const dishes = new Map<string, CartDish>();
   for (const item of catalogue.dishes.values()) {
     const restaurant = catalogue.restaurants.get(item.restaurantId);
     if (!restaurant) continue;
     dishes.set(item.id, {
       id: item.id,
-      name: item.name,
-      kind: item.kind,
       restaurantId: item.restaurantId,
-      jainFriendly: item.jainFriendly,
-      allergens: item.allergens,
-      pricePaise: item.pricePaise,
-      prepMinutes: item.prepMinutes,
+      get name() { return item.name; },
+      get kind() { return item.kind; },
+      get jainFriendly() { return item.jainFriendly; },
+      get allergens() { return item.allergens; },
+      get pricePaise() { return item.pricePaise; },
+      get prepMinutes() { return item.prepMinutes; },
       restaurant: {
         id: restaurant.id,
         name: restaurant.name,
         city: restaurant.city,
-        open: restaurant.open,
         lat: restaurant.lat,
-        lng: restaurant.lng
+        lng: restaurant.lng,
+        get open() { return restaurant.open; }
       }
     });
   }
@@ -132,22 +199,157 @@ function createMemoryCart(
     const current = drafts.get(userId) ?? emptyCart();
     const candidate = action.type === "add" ? dishes.get(action.dishId) : undefined;
     const { cart, error, next } = planCart(profile, current, action, candidate, expectedVersion);
-    if (next) drafts.set(userId, structuredClone(next));
+    if (next) drafts.set(userId, next);
     return { cart, error };
   };
 }
 
+function receiptOf(order: MemoryOrder): Receipt {
+  return {
+    id: order.id,
+    status: order.status,
+    totalPaise: order.totalPaise,
+    etaMinutes: order.etaMinutes,
+    placedAt: order.placedAt,
+    deliveryAddress: order.deliveryAddress,
+    deliveryCity: order.deliveryCity
+  };
+}
+
+// Runs the real pure checkout rules over in-memory preview and order state. The
+// service body has no awaits, so each operation is atomic in the single thread,
+// matching the owner-locked Prisma transaction for these tests.
+function createMemoryCheckout(
+  state: MemoryState,
+  profiles: { get(userId: string): { profile: Preferences } | undefined }
+): CheckoutService {
+  const { drafts, previews, orders, clock } = state;
+  return async (userId, action): Promise<CheckoutResult> => {
+    if (action.type === "preview") {
+      const current = drafts.get(userId) ?? emptyCart();
+      if (action.cartVersion !== undefined && current.version !== action.cartVersion) return stale();
+      const profile = profiles.get(userId)?.profile;
+      if (!profile) throw new Error("Missing account preferences");
+      const terms = checkoutTerms(profile, current);
+      if (terms.state === "rejected") return terms;
+      const confirmationsNeeded = terms.summary.confirmationsNeeded;
+      if (confirmationsNeeded !== 1 && confirmationsNeeded !== 2) throw new Error("Invalid confirmation count");
+      const confirmationId = "ord_" + randomBytes(32).toString("base64url");
+      const createdAt = new Date(clock.now);
+      const expiresAt = new Date(createdAt.getTime() + previewLifetimeMs);
+      const { summary, snapshot } = structuredClone({ summary: terms.summary, snapshot: terms.snapshot });
+      previews.push({
+        id: randomUUID(),
+        userId,
+        tokenHash: digest(confirmationId),
+        cartId: userId,
+        snapshot,
+        cartVersion: current.version,
+        createdAt,
+        expiresAt,
+        consumedAt: null,
+        confirmationsNeeded,
+        confirmationsCompleted: 0,
+        secondApprovalId: null,
+        idempotencyKeyHash: null,
+        totalPaise: summary.totalPaise,
+        deliveryCity: summary.deliveryCity,
+        deliveryAddress: summary.deliveryAddress
+      });
+      return { state: "preview", preview: { ...summary, confirmationId, expiresAt: expiresAt.toISOString() } };
+    }
+
+    const { confirmationId, approved, idempotencyKey, secondApprovalId } = action;
+    if (approved !== true || !confirmationId || !idempotencyKey) {
+      return failure("APPROVAL_REQUIRED", "Review the order and explicitly confirm it.");
+    }
+    const tokenHash = digest(confirmationId);
+    const saved = previews.find(p => p.tokenHash === tokenHash && p.userId === userId);
+    if (!saved) return failure("INVALID_CONFIRMATION", "Request a new preview for this account.");
+    const keyHash = digest(idempotencyKey);
+    const now = new Date(clock.now);
+    const step = approvalStep(saved, keyHash, secondApprovalId, now);
+    if (step.state === "rejected") return step;
+    if (step.state === "replay") {
+      const order = orders.find(o => o.previewId === saved.id && o.userId === userId);
+      if (!order) throw new Error("Missing order for consumed preview");
+      return { state: "placed", replayed: true, order: receiptOf(order) };
+    }
+    if (!saved.idempotencyKeyHash &&
+        previews.some(p => p.userId === userId && p.idempotencyKeyHash === keyHash)) {
+      return failure("KEY_CONFLICT", "Use a new checkout key for a new preview.");
+    }
+    const current = drafts.get(userId) ?? emptyCart();
+    const profile = profiles.get(userId)?.profile;
+    if (!profile) throw new Error("Missing account preferences");
+    const terms = recheck(saved, profile, current);
+    if (terms.state === "rejected") return terms;
+    const { summary } = terms;
+    if (summary.totalPaise !== saved.totalPaise || summary.deliveryAddress !== saved.deliveryAddress ||
+        summary.deliveryCity !== saved.deliveryCity) return stale();
+    if (step.state === "ask") {
+      const secondId = saved.secondApprovalId ?? randomUUID();
+      saved.confirmationsCompleted = 1;
+      saved.idempotencyKeyHash = keyHash;
+      saved.secondApprovalId = secondId;
+      return { state: "confirm_again", secondApprovalId: secondId };
+    }
+    if (now >= saved.expiresAt) return expired();
+    if (!summary.restaurant) throw new Error("Missing order restaurant");
+    saved.consumedAt = now;
+    saved.confirmationsCompleted = saved.confirmationsNeeded;
+    saved.idempotencyKeyHash = keyHash;
+    const lines = summary.items.map(item => ({
+      dishId: item.dishId,
+      dishName: item.name,
+      unitPricePaise: item.unitPaise,
+      quantity: item.quantity
+    }));
+    if (!lines.length ||
+        lines.reduce((sum, line) => sum + line.unitPricePaise * line.quantity, 0) !== saved.totalPaise) {
+      throw new Error("Invalid order lines");
+    }
+    const order: MemoryOrder = {
+      id: randomUUID(),
+      userId,
+      previewId: saved.id,
+      restaurantId: summary.restaurant.id,
+      totalPaise: summary.totalPaise,
+      etaMinutes: summary.etaMinutes,
+      placedAt: now.toISOString(),
+      status: "PLACED",
+      deliveryCity: summary.deliveryCity,
+      deliveryAddress: summary.deliveryAddress,
+      items: lines
+    };
+    orders.push(order);
+    drafts.set(userId, emptyCart(current.version + 1));
+    return { state: "placed", replayed: false, order: receiptOf(order) };
+  };
+}
+
 export function cartForStore(store: AccountStore): CartService {
-  const cart = storeCarts.get(store);
-  if (!cart) throw new Error("Unknown memory store");
-  return cart;
+  return contextFor(store).cart;
+}
+
+export function checkoutForStore(store: AccountStore): CheckoutService {
+  return contextFor(store).checkout;
+}
+
+export function clockForStore(store: AccountStore): { now: Date } {
+  return contextFor(store).clock;
+}
+
+export function ordersForStore(store: AccountStore): readonly MemoryOrder[] {
+  return contextFor(store).orders;
 }
 
 export function servicesFor(
   store: AccountStore,
   catalogue: McpCatalogueServices = catalogueServices()
 ): McpServices {
-  return { ...catalogue, cart: cartForStore(store) };
+  const context = contextFor(store);
+  return { ...catalogue, cart: context.cart, checkout: context.checkout };
 }
 
 export function createMemoryStore() {
@@ -210,8 +412,16 @@ export function createMemoryStore() {
     }
   };
 
-  storeCarts.set(store, createMemoryCart(users));
-  return { store, users, sessions };
+  const state: MemoryState = {
+    drafts: new Map(),
+    previews: [],
+    orders: [],
+    clock: { now: new Date("2026-12-23T12:00:00.000Z") }
+  };
+  const cart = createMemoryCart(users, state.drafts);
+  const checkout = createMemoryCheckout(state, users);
+  storeContexts.set(store, { ...state, users, cart, checkout });
+  return { store, users, sessions, clock: state.clock };
 }
 
 export const testOrigin = "https://example.test";

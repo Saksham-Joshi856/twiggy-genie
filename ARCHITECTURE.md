@@ -194,13 +194,18 @@ flowchart TD
     Tools --> Commerce["src/lib/restaurants.ts service"]
     Server --> CartTools["add_to_cart / view_cart (Phase 3.4)"]
     CartTools --> Cart["runCart → planCart → quoteCart"]
+    Server --> CheckoutTools["preview_order / place_order (Phase 3.5)"]
+    CheckoutTools --> Checkout["runCheckout → checkoutTerms / approvalStep / recheck"]
     API["Commerce HTTP API"] --> Commerce
     API --> Cart
+    API --> Checkout
     Commerce --> Rules["Food and cart rules"]
     Cart --> Rules
+    Checkout --> Rules
     Commerce --> DB
     Cart --> DB
-    Server -. "preview_order / place_order / track_order / cancel_order (planned)" .-> Commerce
+    Checkout --> DB
+    Server -. "track_order / cancel_order (planned)" .-> Commerce
 ```
 
 `src/app/mcp/route.ts` mounts `/mcp` on the Node.js runtime (`dynamic = "force-dynamic"`)
@@ -230,9 +235,11 @@ inside the same Next.js App Router project. Every request flows through:
 Phase 3.3 registers the read-only catalogue tools `search_restaurants` and
 `get_menu` on every request-scoped server. Phase 3.4 adds `add_to_cart` and
 `view_cart`, which reuse the same persisted cart service as `/api/cart`. Phase
-3.2 supplies the shared search and menu services called with the resolved
-`Identity` profile. The remaining commerce tools (`preview_order`,
-`place_order`, `track_order`, `cancel_order`) are not registered yet.
+3.5 adds `preview_order` and `place_order`, which reuse the same persisted
+checkout service and `OrderPreview`/`Order` tables as `/api/orders/preview`
+and `/api/orders/place`. Phase 3.2 supplies the shared search and menu
+services called with the resolved `Identity` profile. The remaining commerce
+tools (`track_order`, `cancel_order`) are not registered yet.
 
 ## Restaurant search and menu services (Phase 3.2)
 
@@ -318,7 +325,8 @@ the request-scoped `McpServer`. `src/mcp/handler.ts` passes the authenticated
 `Identity` (trusted `id` and `profile`) and the injected services to the
 server; there is no shared mutable user state. `src/app/mcp/route.ts` binds
 the Prisma-backed `searchRestaurants` and `getMenu` services from
-`src/lib/restaurants.ts` and the cart service in Phase 3.4.
+`src/lib/restaurants.ts`, the cart service in Phase 3.4 and the checkout
+service in Phase 3.5.
 
 - **Boundary validation.** Inputs use strict Zod objects, so unknown keys such
   as `userId` or `accountId` are rejected before a service call. Enums cover
@@ -412,6 +420,112 @@ website REST cart and the MCP cart share one persisted draft per user.
   `272.00`, the same version and total through `/api/cart`, and an unchanged
   cart after an invalid dish. MCP Inspector, live deployment and human review
   remain pending.
+
+## Order checkout MCP tools (Phase 3.5)
+
+```mermaid
+flowchart TD
+    Req["POST /mcp with Bearer token"] --> Handler["handleMcpRequest"]
+    Handler --> Identity["Authenticated Identity (id)"]
+    Identity --> Server["Fresh McpServer per request"]
+    Server --> Preview["preview_order"]
+    Server --> Place["place_order"]
+    Preview --> Service["services.checkout = runCheckout (src/lib/checkout.ts)"]
+    Place --> Service
+    Service --> Rules["checkoutTerms / approvalStep / recheck / quoteCart"]
+    Service --> DB[("Postgres OrderPreview, Order, cart")]
+    REST["/api/orders/preview and /api/orders/place"] --> Service
+```
+
+`src/mcp/tools.ts` adds strict Zod input and output schemas for `preview_order`
+and `place_order`, a single `McpCheckoutServices` interface, the checkout text
+summaries and `registerCheckoutTools`. `src/mcp/server.ts` registers the two
+tools on each request-scoped server with the verified `Identity.id` only.
+`src/app/mcp/route.ts` binds `checkout: runCheckout` from `src/lib/checkout.ts`,
+the same service and Prisma tables used by the REST checkout handlers. There
+is no MCP-specific preview, cart or order store, and no migration was added.
+
+- **Preview is persisted state.** `preview_order` takes only an optional
+  `cartVersion` and calls the existing preview action. The service loads the
+  saved cart and profile, rechecks all current commerce guardrails, computes
+  the quote with `checkoutTerms`, writes an `OrderPreview` row with the frozen
+  cart snapshot, prices, restaurant, ETA, destination, total and
+  `confirmationsNeeded`, and returns the existing `confirmationId` and actual
+  `expiresAt`. The pure rule sets the lifetime to 10 minutes and uses the
+  database clock for creation and expiry. An empty or invalid cart creates no
+  preview and no order. The tool output exposes the existing preview fields
+  only, with exact two-decimal INR strings; restaurant and dish names are
+  treated as data. Because the call writes a preview row, the annotations are
+  `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false` and
+  `openWorldHint: false`.
+- **Placement is consequential and transactional.** `place_order` accepts
+  `confirmationId`, literal `approved: true`, `idempotencyKey` and optional
+  `secondApprovalId`. It passes them to the existing placement action, which
+  resolves the preview by token hash and owner, checks expiry and approval
+  stage, verifies the current cart version and snapshot, rechecks the cart,
+  profile, restaurant availability, menu prices and safety rules, and then
+  consumes the preview, inserts the simulated `Order` and clears the cart in
+  one transaction. A failed check rolls back the transaction: no order is
+  created, the preview is not consumed and the cart is unchanged. The tool
+  declares `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint:
+  true` and `openWorldHint: false`; its description requires explicit user
+  approval before the call and warns that automatic calls after preview are
+  not allowed.
+- **Confirmation and human-consent limit.** The existing threshold is kept:
+  totals up to and including ₹2,000 need one approval; totals strictly above
+  ₹2,000 need two distinct explicit approvals. A first call above ₹2,000
+  returns `state: "confirm_again"` with `secondApprovalId` and places no order;
+  the caller must ask the user again and send the same key and preview with
+  that second approval. Missing, false, malformed, premature or unexpected
+  approval inputs are rejected; previews never imply approval. The backend can
+  only validate inputs supplied by the client: `approved: true` and the
+  second-approval token are not independent proof of human consent. This phase
+  keeps that documented limitation and does not add a Genie confirmation UI or
+  a separate consent mechanism.
+- **Idempotency and ownership.** The existing per-user key lookup is reused.
+  The same owner, key, preview and final arguments replay the persisted order
+  with `replayed: true`, even after preview expiry or a later cart edit; no
+  duplicate order is made. A different preview with the same key returns
+  `KEY_CONFLICT`; a consumed preview with a different key returns `KEY_CONFLICT`
+  and reusing the original key with an unexpected second approval returns
+  `ALREADY_USED`. Another account's token or key cannot read or replay the
+  first account's preview or order. Concurrent identical requests are
+  serialized by the existing transaction locks, so one order is created and
+  the other replays it. Safe retries require the same key and exact arguments.
+- **Stale state and guardrails.** A changed cart version returns
+  `STALE_PREVIEW`. Profile edits, restaurant closure, menu price changes,
+  diet/allergen conflicts, budget limits, ETA limits and missing allergen data
+  are rechecked against current rows; a frozen quote is never silently
+  repriced, and placement is rejected until state matches again. Preview
+  ownership, expiry, `INVALID_CONFIRMATION`, `PREVIEW_EXPIRED`, `EMPTY_CART`,
+  `INVALID_INPUT` and the existing commerce codes are preserved.
+- **Output and safe errors.** `preview_order` returns the existing preview
+  summary mapped to rupee strings. `place_order` returns `state`, `replayed`,
+  `secondApprovalId` and an `order` object containing only existing receipt
+  fields: `orderId`, `status`, `totalRupees`, `etaMinutes`, `placedAt`,
+  `deliveryCity` and `deliveryAddress`. The existing receipt has no restaurant,
+  item or timeline data, so those fields are not invented; REST order tracking
+  remains the source for timeline and item snapshots. Expected rejections and
+  unexpected service/mapping failures return `isError: true` with
+  `Error [CODE]: reason` text and no `structuredContent`; unexpected failures
+  use safe `CHECKOUT_UNAVAILABLE` text without internal details. Input schema
+  failures return the SDK validation error.
+- **Checks and runtime evidence.** Twelve SDK-client tests in
+  `test/mcp-checkout-tools.test.ts` use the existing Streamable HTTP fixture,
+  the real pure checkout/cart rules and a controlled clock. They cover the
+  six-tool list, strict schemas, empty-cart rejection, frozen preview values,
+  ownership and expiry, both approval thresholds, `confirm_again`, placement
+  and retry, key conflicts and concurrent identical calls, cross-user
+  isolation, consumed-preview behavior, cart/profile/price/closure changes,
+  REST↔MCP preview and placement sharing and safe failures; protocol and tool
+  tests were updated from four to six tools. `npm test` passes 170 tests and
+  `npm run test:data` passes 27; typecheck, lint, build and `git diff --check`
+  pass. A local runtime check against the development `.env` database verified
+  exactly six tools, a matching preview total, rejection without approval with
+  zero orders, an explicitly authorized simulated placement, a same-key retry
+  returning the same single order, a matching REST order read on shared fields
+  and an empty cart in MCP and REST. MCP Inspector, live deployment, human
+  review and the remaining `track_order`/`cancel_order` tools remain pending.
 
 ## Database design prepared in Phase 1B.2
 

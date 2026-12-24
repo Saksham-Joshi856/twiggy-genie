@@ -707,6 +707,85 @@ Genie chat and human review remain pending.
 
 Proposed commit — `Add add_to_cart and view_cart MCP tools`
 
+## 23 Dec 2026 · Phase 3.5 · Order preview and placement MCP tools
+
+Freebuff implemented Phase 3.5. Phase 3.4 was committed as `48c4e53` (clean
+tree) before work started. Exactly two more tools are registered on the
+request-scoped `/mcp` server: `preview_order` and `place_order`. `tools/list`
+now returns exactly six tools. Both reuse the existing `runCheckout` service
+from `src/lib/checkout.ts` and the shared `OrderPreview`/`Order`/cart tables,
+so REST and MCP share carts, previews and orders. There is no new order system,
+no migration and no MCP-specific persistence.
+
+| File | Purpose |
+| --- | --- |
+| `src/mcp/tools.ts` | Add strict `preview_order` and `place_order` input/output schemas, checkout summaries, safe checkout errors, rupee mapping and `registerCheckoutTools` |
+| `src/mcp/server.ts` | Register the checkout tools on each request-scoped server with the verified `Identity.id` |
+| `src/app/mcp/route.ts` | Bind `checkout: runCheckout` beside the existing catalogue and cart services |
+| `test/mcp-fixture.ts` | Add shared in-memory draft state, a live-getter cart, an in-memory `CheckoutService` using the real pure checkout rules with a controlled clock, and per-store checkout/clock/order helpers |
+| `test/mcp-checkout-tools.test.ts` | Add 12 SDK-client tests for schemas, empty preview, frozen preview/expiry, ownership, thresholds, placement/replay, idempotency/concurrency, stale cart/profile/price/closure, REST↔MCP sharing, auth and safe failures |
+| `test/mcp-tools.test.ts`, `test/mcp-protocol.test.ts` | Expect exactly six tools, updated annotations and schemas, and unregistered remaining tools `track_order`/`cancel_order` |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document six tools, exact preview/place contracts, lifetime, approval thresholds, human-consent limitation, idempotency, shared persistence, guardrails, checks, runtime and remaining tools |
+
+`preview_order` takes only optional `cartVersion`, persists a frozen `
+OrderPreview` for 10 minutes, rechecks all current commerce rules, returns the
+existing preview token and epoch expiry, and never places an order. Because it
+writes preview state it declares `readOnlyHint: false`, `destructiveHint:
+false`, `idempotentHint: false`, `openWorldHint: false`. `place_order` takes
+`confirmationId`, literal `approved: true`, `idempotencyKey` and optional
+`secondApprovalId`; it validates preview ownership, expiry, approval stage,
+frozen quote and current cart/profile/menu/restaurant state, creates one
+simulated order transactionally and clears the cart. Its annotations are
+`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`,
+`openWorldHint: false`; safe retries require the same key and exact arguments.
+Totals up to exactly ₹2,000 need one approval; totals strictly above ₹2,000
+need two explicit approvals through `confirm_again` and `secondApprovalId`.
+The backend can validate only caller-supplied confirmation inputs; these are
+not independent proof of human consent, and this is documented in the tool
+description and README. No Genie confirmation UI was built.
+
+Corrections during development: three initial test expectations were wrong
+relative to the existing checkout rules: a consumed preview with a different
+key returns `KEY_CONFLICT` (not `ALREADY_USED`), cart version numbers step once
+for each add and once for the clearing placement (the test expected the old
+version), and a null cart problem makes `problem?.code` undefined rather than
+null. The fixture's live catalogue getter and shared draft map were needed so
+price/closure changes and REST/MCP cart sharing are tested against the real
+state. During the local runtime check, the earlier local dev server (PID
+13000, from Phase 3.4) returned HTTP 500 on the dynamic REST order read; after
+stopping that server and starting a fresh one, the REST read returned 200.
+The measured preview lifetime was about 10.07 minutes because the database
+clock was a few seconds ahead of the local clock. The REST tracking response
+has no `deliveryAddress` field, so the check compared shared fields and the
+MCP-only address against the preview. The temporary script was deleted; no
+raw tokens or preview tokens were printed or persisted.
+
+Automated checks on Node 24.24.0: `npm test` passed 170 unit/API tests (12 new),
+`npm run test:data` passed 27, `npm run typecheck` exited 0, `npm run lint`
+exited 0 (after removing one unused test import), `npm run build` exited 0 and
+`git diff --check` exited 0. `npm audit --omit=dev` exited 1 with the known two
+high entries from the `mysql2` advisory GHSA-f763-mv98-7rv9 through the Prisma
+CLI; no upgrade or `npm audit fix --force` was run.
+
+Local runtime verification used the development `.env` database and a fresh
+development server, with one fresh evaluation account (Bengaluru, vegetarian,
+excludes peanut, ₹1000). The check verified `tools/list` with exactly six
+tools, search R085, menu D2101 at `272.00`, adding D2101, `view_cart`, and a
+preview whose total and items matched the cart. Two placements without
+sufficient approval (`approved: false` and missing `approved`) returned SDK
+input validation errors and REST `GET /api/orders` showed zero orders. An
+explicitly authorized simulated placement with `approved: true` and a UUID key
+returned `state: "placed"`, status `PLACED` and total `272.00`; the identical
+retry returned `replayed: true` with the same order ID and `placedAt`. REST
+`GET /api/orders` showed exactly one order, and `GET /api/orders/<orderId>`
+matched the MCP order on ID, restaurant, items, `27200` paise total, ETA, city,
+`placedAt` and status with a nonempty timeline. After placement, MCP and REST
+carts were empty at version 2 with no restaurant. MCP Inspector, the live
+Vercel deployment, human review, Genie chat and the remaining two tools
+(`track_order`, `cancel_order`) remain pending.
+
+Proposed commit — `Add preview_order and place_order MCP tools`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

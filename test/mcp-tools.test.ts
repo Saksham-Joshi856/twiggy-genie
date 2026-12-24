@@ -13,6 +13,8 @@ import {
   getMenuInputSchema,
   getMenuOutputSchema,
   MAX_DISHES_PER_RESPONSE,
+  placeOrderInputSchema,
+  previewOrderInputSchema,
   searchRestaurantsInputSchema,
   searchRestaurantsOutputSchema,
   viewCartInputSchema,
@@ -20,7 +22,6 @@ import {
 } from "../src/mcp/tools.ts";
 import type { AccountStore } from "../src/auth/store.ts";
 import {
-  cartForStore,
   catalogueServices,
   createMemoryStore,
   issueEvalToken,
@@ -42,7 +43,7 @@ async function connectClient(store: AccountStore, token: string, catalogue: McpC
     requestInit: { headers: { authorization: "Bearer " + token } },
     fetch: async (input, init) => {
       const request = new Request(input, init);
-      return handleMcpRequest(request, store, { ...catalogue, cart: cartForStore(store) });
+      return handleMcpRequest(request, store, servicesFor(store, catalogue));
     }
   });
   await client.connect(transport);
@@ -114,21 +115,21 @@ async function puneUser(store: AccountStore) {
   });
 }
 
-test("tools/list exposes exactly the four catalogue and cart tools with strict schemas", async () => {
+test("tools/list exposes exactly the six catalogue, cart and checkout tools with strict schemas", async () => {
   const { store } = createMemoryStore();
   const token = await issueEvalToken(store);
 
   await withClient(store, token, async client => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name), [
-      "search_restaurants", "get_menu", "add_to_cart", "view_cart"
+      "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order"
     ]);
     for (const tool of tools) {
       assert.ok(tool.description && tool.description.length > 40);
-      const readOnly = tool.name === "search_restaurants" || tool.name === "get_menu" || tool.name === "view_cart";
+      const readOnly = ["search_restaurants", "get_menu", "view_cart"].includes(tool.name);
       assert.equal(tool.annotations?.readOnlyHint, readOnly, tool.name);
-      assert.equal(tool.annotations?.destructiveHint, false, tool.name);
-      assert.equal(tool.annotations?.idempotentHint, tool.name !== "add_to_cart", tool.name);
+      assert.equal(tool.annotations?.destructiveHint, tool.name === "place_order", tool.name);
+      assert.equal(tool.annotations?.idempotentHint, !["add_to_cart", "preview_order"].includes(tool.name), tool.name);
       assert.equal(tool.annotations?.openWorldHint, false, tool.name);
       assert.ok(tool.outputSchema, "output schema must be declared");
       const inputSchema = tool.inputSchema;
@@ -181,8 +182,34 @@ test("tools/list exposes exactly the four catalogue and cart tools with strict s
     const viewOutput = view.outputSchema as { properties?: Record<string, unknown> };
     assert.ok(viewOutput.properties && "empty" in viewOutput.properties && "problem" in viewOutput.properties);
 
-    // Only the four catalogue and cart tools exist; the other four are not registered yet.
-    const unknown = (await client.callTool({ name: "preview_order", arguments: {} })) as ToolResult;
+    const preview = tools.find(tool => tool.name === "preview_order")!;
+    assert.deepEqual(Object.keys(preview.inputSchema.properties ?? {}), ["cartVersion"]);
+    assert.equal(preview.inputSchema.additionalProperties, false);
+    assert.equal(preview.annotations?.readOnlyHint, false);
+    assert.equal(preview.annotations?.idempotentHint, false);
+    assert.match(preview.description ?? "", /not read-only/i);
+    const previewOutput = preview.outputSchema as { properties?: Record<string, unknown> };
+    assert.ok(previewOutput.properties && "confirmationId" in previewOutput.properties);
+    assert.ok("expiresAt" in previewOutput.properties && "confirmationsNeeded" in previewOutput.properties);
+
+    const place = tools.find(tool => tool.name === "place_order")!;
+    assert.deepEqual(Object.keys(place.inputSchema.properties ?? {}).sort(), [
+      "approved", "confirmationId", "idempotencyKey", "secondApprovalId"
+    ]);
+    assert.deepEqual([...(place.inputSchema.required ?? [])].sort(), [
+      "approved", "confirmationId", "idempotencyKey"
+    ]);
+    assert.equal(place.annotations?.readOnlyHint, false);
+    assert.equal(place.annotations?.destructiveHint, true);
+    assert.equal(place.annotations?.idempotentHint, true);
+    assert.match(place.description ?? "", /explicit user approval/i);
+    const placeOutput = place.outputSchema as { properties?: Record<string, unknown> };
+    for (const key of ["state", "replayed", "order", "secondApprovalId"]) {
+      assert.ok(key in (placeOutput.properties ?? {}), "missing place output property " + key);
+    }
+
+    // Only the six tools exist; the remaining two mandatory tools are not registered yet.
+    const unknown = (await client.callTool({ name: "track_order", arguments: {} })) as ToolResult;
     assert.equal(unknown.isError, true);
     assert.match(textOf(unknown), /not found/i);
   });
@@ -195,6 +222,22 @@ test("tools/list exposes exactly the four catalogue and cart tools with strict s
   assert.equal(viewCartInputSchema.safeParse({ userId: "x" }).success, false);
   assert.equal(viewCartInputSchema.safeParse({}).success, true);
   assert.equal(cartOutputSchema.safeParse({}).success, false);
+  assert.equal(previewOrderInputSchema.safeParse({}).success, true);
+  assert.equal(previewOrderInputSchema.safeParse({ cartVersion: 1 }).success, true);
+  assert.equal(previewOrderInputSchema.safeParse({ cartVersion: 1, userId: "x" }).success, false);
+  assert.equal(previewOrderInputSchema.safeParse({ cartVersion: -1 }).success, false);
+  assert.equal(placeOrderInputSchema.safeParse({
+    confirmationId: "ord_x", approved: true, idempotencyKey: "abcdefgh"
+  }).success, true);
+  assert.equal(placeOrderInputSchema.safeParse({
+    confirmationId: "ord_x", approved: false, idempotencyKey: "abcdefgh"
+  }).success, false);
+  assert.equal(placeOrderInputSchema.safeParse({
+    confirmationId: "ord_x", idempotencyKey: "abcdefgh"
+  }).success, false);
+  assert.equal(placeOrderInputSchema.safeParse({
+    confirmationId: "ord_x", approved: true, idempotencyKey: "abcdefgh", userId: "x"
+  }).success, false);
 });
 
 test("search_restaurants returns saved-profile results with exact rupee prices and full counts", async () => {

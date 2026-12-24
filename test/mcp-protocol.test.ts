@@ -141,12 +141,12 @@ test("official SDK client completes initialize, ping, tools/list and stateless c
 
   const toolsResult = await client.listTools();
   assert.deepEqual(toolsResult.tools.map(tool => tool.name), [
-    "search_restaurants", "get_menu", "add_to_cart", "view_cart"
+    "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order"
   ]);
   assert.ok(toolsResult.tools.every(tool => tool.outputSchema));
 
   // Calling an unregistered commerce tool still returns an MCP tool error, not fake results.
-  const callResult = await client.callTool({ name: "preview_order", arguments: {} });
+  const callResult = await client.callTool({ name: "track_order", arguments: {} });
   assert.equal(callResult.isError, true);
 
   // DELETE in stateless mode returns 405, which SDK terminateSession handles cleanly if a sessionId existed.
@@ -445,6 +445,6 @@ test("independent stateless requests execute without session state", async () =>
   const listBody = await listRes.json();
   assert.equal(listBody.id, 20);
   assert.deepEqual(listBody.result.tools.map((tool: { name: string }) => tool.name), [
-    "search_restaurants", "get_menu", "add_to_cart", "view_cart"
+    "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order"
   ]);
 });
