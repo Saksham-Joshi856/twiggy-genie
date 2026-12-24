@@ -1124,3 +1124,26 @@ occurred, and what remains to be verified. Keep each entry short.
 - No commit, push or deploy performed.
 
 Proposed commit — `Add authenticated Genie chat backend and MCP client integration`
+
+## 24 Dec 2026 · Phase 4.3 · Multi-turn conversation and structured constraints
+
+### What AI changed
+- Added Prisma migration `20261224185057_add_conversations` with `Conversation` and `ConversationMessage` models.
+- Added `src/chat/conversations.ts`: structured `OrderingIntent`, validation, deterministic merge, effective constraints, bounded memory store.
+- Added `src/chat/prisma-conversations.ts`: production conversation store.
+- Extended `src/chat/handler.ts`: conversation creation/lookup, ownership checks, bounded history, constraint forwarding to search, intent parsing/merge, response contract.
+- Updated `src/app/api/chat/route.ts` to use Prisma-backed stores.
+- Added `test/conversation.test.ts` (9 tests).
+
+### Evidence checked
+- `npm test` passed 242 tests.
+- `npm run test:data` passed 27.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `git diff --check` exited 0.
+- `npm audit --omit=dev` exited 1 with known advisory.
+- Local runtime: one successful multi-turn-capable first turn on 24 Dec 2026; follow-up turn returned EMPTY_RESPONSE due to provider behavior, and quota was then exhausted. No cart or order mutation and no credential exposure observed.
+
+### Remaining
+- Live follow-up verification blocked by OpenRouter free-tier quota.
+- Streaming chat and cart mutation orchestration remain for later phases.
+
+Proposed commit — `Add multi-turn conversation and structured constraint preservation`
