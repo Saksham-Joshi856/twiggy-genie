@@ -857,7 +857,56 @@ commerce tool execution and order orchestration remain unimplemented.
   purchased all time (1,000 per day after 10 credits); failed requests count
   toward the daily cap. Model availability can change.
 
-### Phase 4.2 handover: Genie chat orchestration (not implemented)
+## Authenticated Genie chat backend (Phase 4.2)
+
+Phase 4.2 adds an authenticated `POST /api/chat` foundation that connects
+the LLM provider to the real MCP server for the logged-in website user. It
+does not add a chat UI, conversation persistence, streaming chat, cart
+mutation orchestration, order placement or cancellation.
+
+- **Authentication and delegation.** `POST /api/chat` authenticates the
+  website session first with the existing `requireUser` helper. It then mints
+  a short-lived (60 second), owner-bound personal (`pat_`) MCP credential via
+  `src/auth/delegation.ts` (`issueDelegatedMcpCredential`) using the existing
+  `AccountStore.createPersonal` path. The raw token stays server-side, is
+  passed only to the request-scoped MCP client, and is revoked in a `finally`
+  block (`revokeDelegatedMcpCredential`). No caller-supplied userId,
+  accountId, saved profile or MCP credential is accepted. The public MCP
+  endpoint still rejects `web_` session credentials.
+- **MCP client.** `src/mcp/client.ts` wraps the official SDK `Client` and
+  `StreamableHTTPClientTransport` with Bearer authentication, initialization,
+  tool discovery, typed tool definitions, tool invocation, timeout, safe
+  errors and cleanup. The endpoint comes only from trusted server
+  configuration (`MCP_SERVER_URL`), validated as HTTPS or localhost HTTP with
+  no credentials, query or fragment and a `/mcp` path. Arbitrary endpoints
+  from browsers or LLM output are rejected (SSRF prevention).
+- **Tool discovery and allowlist.** All eight MCP tools are discovered and
+  validated (`validateDiscoveredTools`). Only `search_restaurants`,
+  `get_menu` and `view_cart` are exposed to the model and executable in this
+  phase (`PERMITTED_CHAT_TOOLS`). Mutations are blocked in code by
+  `assertToolPermitted`, not only by prompt.
+- **Read-only loop.** At most 2 LLM calls and 3 tool calls per request. Tool
+  results are treated as untrusted data, bounded to 4,000 bytes and MCP
+  errors are reported as `Error [CODE]: reason`. The system prompt includes
+  only non-secret saved preferences (city, diet, allergens, budget, delivery
+  limit) and never tokens, addresses, API keys or database credentials.
+- **Resource limits.** Process-local rate limit (20 requests/minute/user),
+  2,000-character message cap, 2-concurrent request guard, 30 second LLM
+  timeout and 15 second MCP timeout. No automatic retry on HTTP 429 and no
+  paid model fallback.
+- **Error handling.** Safe machine-readable codes cover unauthenticated,
+  invalid input, origin, rate limit, LLM config/auth/rate-limit/timeout,
+  MCP config/connection/discovery and step limits. No credentials or internal
+  paths are leaked.
+- **Offline tests.** `test/chat.test.ts` and `test/mcp-client.test.ts` mock
+  the provider and MCP client; `npm test` never calls OpenRouter or the live
+  app.
+- **Local runtime.** Verified on 24 Dec 2026 with a registered test account:
+  `POST /api/chat` returned a final assistant reply after a real
+  `search_restaurants` MCP call; no cart or order mutation occurred and no
+  token was exposed.
+
+### Phase 4.3 handover: Genie chat orchestration (not implemented)
 
 - **Request flow.** Resolve configuration lazily inside the Genie request.
   Build one request-scoped MCP client for the verified user credential, read

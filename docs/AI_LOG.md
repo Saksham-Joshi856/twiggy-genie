@@ -1095,3 +1095,32 @@ Proposed commit — `Add OpenRouter LLM provider foundation and smoke check`
 Use one dated entry per working step. Include what AI changed, the
 specific evidence checked, an actual correction or rejection if one
 occurred, and what remains to be verified. Keep each entry short.
+
+## 24 Dec 2026 · Phase 4.2 · Authenticated Genie chat backend and MCP client integration
+
+### What AI changed
+- Added `src/mcp/client.ts`: trusted `MCP_SERVER_URL` resolution, official SDK `Client` + `StreamableHTTPClientTransport`, owner-bound Bearer auth, initialization, tool discovery/validation, typed definitions, invocation, timeout, safe errors, cleanup. Allowlist `PERMITTED_CHAT_TOOLS` (`search_restaurants`, `get_menu`, `view_cart`).
+- Added `src/auth/delegation.ts`: short-lived (60s) owner-bound personal MCP credential mint and revoke using existing `AccountStore`.
+- Added `src/chat/handler.ts`: authenticated `POST /api/chat` foundation with strict input validation, CSRF/origin checks, process-local rate/concurrency limits, lazy LLM config, delegated MCP client, 8-tool discovery validation, bounded read-only tool loop (max 2 LLM calls, 3 tool calls), untrusted tool-result handling, safe error mapping, cleanup.
+- Added `src/app/api/chat/route.ts`.
+- Updated `.env.example` and local `.env` (ignored) with `MCP_SERVER_URL=http://127.0.0.1:3000/mcp`.
+- Added tests `test/chat.test.ts` (12) and `test/mcp-client.test.ts` (3).
+- Updated `README.md` and `ARCHITECTURE.md` with Phase 4.2 sections and handover.
+
+### Evidence checked
+- `npm test` passed 233 tests (219 baseline + 14 new).
+- `npm run test:data` passed 27.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `git diff --check` exited 0.
+- `npm audit --omit=dev` exited 1 with known `GHSA-f763-mv98-7rv9`.
+- Local runtime on 24 Dec 2026: registered test account, `POST /api/chat` with "Find vegetarian food" returned a final assistant reply after a real `search_restaurants` MCP call; no cart/order mutation and no token exposed.
+- OpenRouter requests consumed: 1 successful chat request during local runtime (plus model's internal calls).
+
+### Corrections
+- `server-only` is unavailable in the Node test runner, so `accounts` is now imported dynamically inside `handleChat` only when no store is injected; tests always inject a memory store.
+- MCP client config validation rejects non-`/mcp` paths and remote HTTP to prevent SSRF and credential forwarding.
+
+### Remaining
+- Full Genie orchestration, streaming chat, conversation persistence, confirmation UI, cart mutations and evaluations remain for later phases.
+- No commit, push or deploy performed.
+
+Proposed commit — `Add authenticated Genie chat backend and MCP client integration`

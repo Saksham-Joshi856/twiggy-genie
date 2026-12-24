@@ -2204,6 +2204,52 @@ orchestration, conversation storage or new MCP tools.
   `test/llm-smoke.test.ts` use mocked provider responses; `npm test` never
   calls the live provider.
 
+### Authenticated Genie chat backend (Phase 4.2)
+
+Phase 4.2 adds an authenticated `POST /api/chat` foundation that connects
+the existing LLM provider to the real MCP server on behalf of the logged-in
+website user. It does not add a chat UI, conversation persistence,
+streaming chat, cart mutation orchestration, order placement or cancellation.
+
+- **Authentication and delegation.** The website session is authenticated
+  first. A short-lived, owner-bound personal (`pat_`) MCP credential is minted
+  server-side for that identity (60 second lifetime), used as the Bearer token
+  for the request-scoped MCP client, and revoked in a `finally` block. No
+  caller-supplied userId, accountId, saved profile or MCP credential is
+  accepted. The public MCP endpoint still rejects web-session (`web_`)
+  credentials.
+- **MCP client.** `src/mcp/client.ts` uses the official SDK `Client` and
+  `StreamableHTTPClientTransport` with a trusted server-configured endpoint
+  (`MCP_SERVER_URL`), Bearer authentication, initialization, tool discovery,
+  typed tool definitions, tool invocation, timeout, safe errors and cleanup.
+- **Trusted endpoint.** `MCP_SERVER_URL` is server-side only and validated
+  (HTTPS or localhost HTTP, no credentials/query/fragment, `/mcp` path).
+  Arbitrary endpoint URLs from browsers or LLM output are never accepted.
+- **Tool discovery and allowlist.** All eight tools are discovered and
+  validated. Only `search_restaurants`, `get_menu` and `view_cart` are exposed
+  to the model and executable in this phase. Mutations are blocked in code,
+  not only by prompt.
+- **Read-only loop.** At most 2 LLM calls and 3 tool calls per request, with
+  bounded message and tool-result sizes. Tool results are treated as untrusted
+  data and MCP errors are reported as `Error [CODE]: reason`.
+- **Resource limits.** Process-local rate limiting (20 requests/minute/user),
+  a 2,000-character message cap, 4,000-byte tool-result cap and a 2-concurrent
+  request guard. LLM and MCP calls have timeouts.
+- **Error handling.** Safe machine-readable codes for unauthenticated,
+  invalid input, origin, rate limit, LLM config/auth/rate-limit/timeout,
+  MCP config/connection/discovery and step limits. No credentials or internal
+  paths are leaked.
+- **Offline tests.** `test/chat.test.ts` and `test/mcp-client.test.ts` use
+  mocked provider and MCP clients; `npm test` never calls OpenRouter or the
+  live app.
+- **Local runtime.** Verified on 24 Dec 2026 with a registered test account:
+  `POST /api/chat` returned a final assistant reply after a real
+  `search_restaurants` MCP call; no cart or order mutation occurred and no
+  token was exposed.
+- **Phase 4.3 handover.** Add controlled cart mutations and approval-gated
+  operations, conversation persistence, streaming chat responses and visible
+  tool-call UI. Keep the code-level allowlist and approval gates.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
@@ -2221,10 +2267,12 @@ security/consent/constraint limits. Phase 3.8 verifies the deployed revision
 with non-ordering live smoke checks and adds reusable local/live verification
 commands. Phase 4.1 adds the lazy, server-side LLM provider foundation and a
 live synthetic connectivity/tool-calling smoke check for OpenRouter's free
-`nvidia/nemotron-3.5-super-vl:free` model. Remaining work is Genie chat
-(Phase 4.2), confirmation UI and the evaluation against the supplied intents,
-plus manual live full-lifecycle execution, MCP Inspector interactive
-verification and external client testing. Human review is pending.
+`nvidia/nemotron-3.5-super-vl:free` model. Phase 4.2 adds the authenticated
+`POST /api/chat` foundation with request-scoped MCP delegation and a
+read-only tool loop. Remaining work is full Genie chat orchestration,
+confirmation UI and the evaluation against the supplied intents, plus manual
+live full-lifecycle execution, MCP Inspector interactive verification and
+external client testing. Human review is pending.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
