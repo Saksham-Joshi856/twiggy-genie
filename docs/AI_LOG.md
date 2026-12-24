@@ -982,6 +982,49 @@ human review and Phase 3.8 remain pending.
 
 Proposed commit — `Harden MCP guardrails and add end-to-end tests`
 
+## 24 Dec 2026 · Phase 3.8 · Live MCP deployment and smoke verification
+
+Freebuff implemented Phase 3.8. Phase 3.7 was committed as `cc4e8a7`
+(`Harden MCP guardrails and add end-to-end tests`) and pushed to `origin/main`;
+the working tree was clean before work started. GitHub's commit status API for
+`cc4e8a7` reported a completed Vercel deployment at 2026-12-24T16:01:00Z.
+Baseline `npm test` passed 191, `npm run test:data` passed 27, and
+`npm run typecheck` and `npm run lint` exited 0. No Genie chat, LLM provider,
+confirmation UI, OAuth, extra MCP tool, migration, payment or deployment
+configuration change was made.
+
+| File | Purpose |
+| --- | --- |
+| `scripts/mcp-smoke.ts` | Add reusable Node 24 MCP smoke check using the official SDK Streamable HTTP client; configurable `BASE_URL`, optional `MCP_SMOKE_TOKEN` and `MCP_SMOKE_TIMEOUT_MS`, non-ordering default, explicit `--full-lifecycle` opt-in, redaction, safe failures, cleanup and nonzero failure exit |
+| `test/mcp-smoke.test.ts` | Add 11 mocked-transport/fetch tests for argument, base URL and timeout parsing, exact eight-tool validation, credential redaction, non-ordering default, supplied-token flow, full lifecycle opt-in, failure exit/cleanup and safe failed requests |
+| `package.json` | Add `mcp:smoke` script (`node scripts/mcp-smoke.ts`) |
+| `.env.example` | Document `MCP_SMOKE_TOKEN` and `MCP_SMOKE_TIMEOUT_MS` without values |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document live endpoint, commands, deployment findings, live verification results, Inspector PowerShell steps, external client compatibility gap, advisory, remaining risks and Phase 4 handover |
+
+Verification evidence on Node 24.24.0: `npm run build` exited 0; the production
+server on `127.0.0.1:59047` was used for
+`BASE_URL=http://127.0.0.1:59047 npm run mcp:smoke`, which exited 0, and the
+server was then stopped. Live non-ordering
+`BASE_URL=https://twiggy-genie-ebon.vercel.app npm run mcp:smoke` exited 0:
+401 with Bearer challenge and private no-store headers, invalid token 401,
+unsupported bearer token type 401, foreign Origin 403, no raw token echo, authenticated GET/PUT/DELETE 405 with `Allow: POST`,
+malformed JSON 400 with `-32700`, 70 KiB body 413, SDK initialization,
+`tools/list` with exactly eight tools and input/output schemas, spoofed
+`userId` rejection, 100-element input rejection, overlong string rejection,
+eligible Pune search and matching menu retrieval. The live non-ordering run
+minted one evaluation account in the production database and left carts,
+previews and orders untouched; the local run minted one evaluation account in
+the development database. Raw tokens, preview IDs and order IDs were not
+printed. Full lifecycle mode was implemented and offline tested but not run
+because explicit authorization for simulated test mutations was not provided;
+MCP Inspector was not launched interactively; no external AI assistant was
+connected. Vercel dashboard environment values and rate-limit settings were
+not available without Vercel credentials. `npm audit --omit=dev` still reports
+the two high `GHSA-f763-mv98-7rv9` entries through the Prisma CLI; no
+dependency change or breaking upgrade was made. Human review is not claimed.
+
+Proposed commit — `Add MCP smoke verification and document live deployment`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

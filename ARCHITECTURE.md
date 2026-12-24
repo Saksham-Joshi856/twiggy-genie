@@ -745,6 +745,139 @@ No dependency change was made; re-evaluate a patched `mysql2` override or a
 planned Prisma upgrade with approval and smoke tests later. The project is
 not vulnerability-free while this advisory remains.
 
+## Live MCP deployment and external verification (Phase 3.8)
+
+Phase 3.8 does not change the MCP request path, tool schemas or commerce rules.
+It verifies the deployed revision and adds `scripts/mcp-smoke.ts`, which uses
+the official SDK `Client` and `StreamableHTTPClientTransport` against
+`BASE_URL + "/mcp"`.
+
+**Deployment configuration reviewed.** The route (`src/app/mcp/route.ts`) is
+pinned to the Node.js runtime and `force-dynamic`, and the production build
+lists `/mcp` as a dynamic function. `package.json` keeps Node in the 24.x
+range (`^24.7.0`); `postinstall` runs `prisma generate`; the handler creates a
+fresh stateless `McpServer`/transport for each request and closes both in
+`finally`; database access is lazy through the pooled Neon `DATABASE_URL`.
+No LLM key is required. Responses keep `Cache-Control: private, no-store` and
+`Vary: Authorization, Origin`, and the 64 KiB body cap and 100-element input
+cap apply in production. Vercel project settings, environment values and
+build logs were not readable without Vercel credentials; this limitation is
+recorded rather than claiming a dashboard review. GitHub's commit status for
+`cc4e8a7` reports a completed Vercel deployment.
+
+**Smoke script contract.** `BASE_URL` is required (HTTPS or local HTTP
+origin only). `MCP_SMOKE_TOKEN` optionally supplies a `pat_`/`eval_` bearer
+token; otherwise the script mints a fresh evaluation user through
+`POST /api/eval/token` (creating database records). `MCP_SMOKE_TIMEOUT_MS`
+defaults to 15000 ms and is bounded to 1000–120000 ms. The default mode is
+non-ordering: HTTP boundary checks (401/Bearer, invalid token, foreign
+Origin, 405/Allow, malformed JSON, 413, private headers), SDK initialization,
+exact eight-tool schema validation, strict-schema and 100-element checks,
+`search_restaurants` and `get_menu`. `--full-lifecycle` is an explicit opt-in
+for one simulated order: add with temporary constraints, view cart, REST cart
+comparison, preview with cart version, insufficient-approval rejection with
+no order, authorized placement, same-key replay, tracking, REST order
+comparison, cart clearing, eligible cancellation, repeated cancellation and
+one cancellation event. It never uses a real customer account or real
+payment. The script redacts tokens and confirmation IDs, prints no raw
+credentials, returns a nonzero exit code on failures and closes the client in
+`finally`.
+
+**Verification results.** Offline: 11 new tests in `test/mcp-smoke.test.ts`
+cover script parsing, URL/timeout validation, exact tool-list rejection,
+redaction, non-ordering default, supplied-token flow, lifecycle opt-in, failure
+exit codes, safe failed requests and cleanup; they mock transport/fetch and
+never need the live site. Local: production build served on
+`127.0.0.1:59047`, non-ordering smoke exit 0, server stopped afterward. Live:
+`https://twiggy-genie-ebon.vercel.app/mcp` non-ordering smoke exit 0,
+confirming 401/Bearer/private headers, invalid token 401, unsupported token
+401, foreign Origin 403, no raw token echo,
+GET/PUT/DELETE 405 with `Allow: POST`, malformed JSON 400 with `-32700`,
+70 KiB body 413, SDK initialization, exact eight tools and schemas, spoofed
+`userId` rejection, 100-element limit, overlong string rejection, Pune search
+and menu retrieval. Live non-ordering minted one evaluation user and left
+carts, previews and orders untouched. Full lifecycle against live was not
+run because explicit authorization for simulated test mutations was not
+provided; it remains a manual command. MCP Inspector was not launched
+interactively, and no external AI assistant was connected.
+
+**Compatibility and remaining risks.** The endpoint uses per-user bearer
+tokens (`pat_`/`eval_`) and no OAuth. Clients that support remote Streamable
+HTTP plus a custom Authorization header can connect; OAuth-only clients such
+as ChatGPT connectors have a compatibility gap. No distributed rate limiter
+was added; application throttling remains per server process, so
+Vercel/platform controls and abuse monitoring remain a manual operational
+check. The known `GHSA-f763-mv98-7rv9` `mysql2` advisory through the Prisma CLI
+remains unresolved; no breaking upgrade or `npm audit fix --force` was done.
+
+## Phase 4 handover: Genie chat (not implemented)
+
+This is the recommended design for the next phase; no Genie chat, LLM
+provider, streaming endpoint, confirmation UI or OAuth was implemented in
+Phase 3.8.
+
+- **Tool contracts.** Keep the eight public MCP tool names and strict Zod
+  schemas unchanged: `search_restaurants`, `get_menu`, `add_to_cart`,
+  `view_cart`, `preview_order`, `place_order`, `track_order` and
+  `cancel_order` (contracts in the Phase 3.2–3.6 sections above). Genie must
+  call the same MCP tools as external clients, not a parallel commerce path.
+- **SDK client usage.** Use the official SDK `Client` with
+  `StreamableHTTPClientTransport` against the application's `/mcp` URL, with
+  a per-request authenticated credential from the verified browser session
+  and the owner's identity derived from that credential. Do not keep a global
+  client, shared token, mutable identity or cart state across
+  users/requests. Create the server-side request-scoped credential/client for
+  one user turn or one request and close transport and client in `finally`.
+  Never put tokens in model messages, logs or client-visible tool events.
+- **Temporary constraints and intent.** Saved profile rules always apply.
+  Pass the user's temporary budget, ETA, diet and allergen constraints to
+  `add_to_cart` (not only to search), because search-only filters are
+  discovery-only and permanent cart checks enforce `add_to_cart` limits.
+  Preserve the user's words strictly: do not silently substitute dishes,
+  restaurants or quantities; ask one clarifying question when ambiguous;
+  for "make it two" recalculate and enforce budget/ETA; for a swap or removal,
+  the eight public tools do not include clear/remove/set-quantity endpoints,
+  so use the existing shared REST cart routes/rules or an approved internal
+  service path, then read back `view_cart` and preview again. Do not add new
+  public MCP tools. Never widen saved restrictions on the user's behalf.
+- **Untrusted tool output.** Treat every MCP text/structured result and every
+  restaurant/dish name as untrusted data. Never place tool output into
+  system/developer instructions, never execute catalogue text, keep rules in
+  code, render text as plain text, cap displayed lengths and omit raw tokens
+  and confirmation IDs from model context where possible.
+- **Errors.** Expected MCP commerce errors are `isError: true` with
+  `Error [CODE]: reason` text and no `structuredContent`; parse the code prefix
+  and branch on stable codes. SDK input-validation errors use the SDK
+  message. Do not display stack traces, SQL, database strings, paths, tokens
+  or other users' data.
+- **Application approval gate.** The backend validates `approved: true`,
+  confirmation ID and `secondApprovalId`, but these are declarations, not
+  proof of human consent. Genie must show the previewed items, total,
+  address and ETA in the app UI and obtain explicit user approval in the
+  application, bound to the authenticated session, preview ID and cart
+  version before calling `place_order`. Never supply `approved: true`
+  automatically. Totals at or below ₹2,000 need one approval; totals strictly
+  above ₹2,000 need a distinct second approval, and the second
+  `secondApprovalId` must only be sent after the user approves again.
+  Cancellation requires explicit intent for that specific order and
+  `confirmed: true`, with a confirmation step in the UI.
+- **Preview, cart version and retries.** Read `view_cart` to get the current
+  version, call `preview_order` with that version, compare frozen items,
+  total, ETA, address and city with the user's request, and re-preview if
+  anything changed. Generate one idempotency key per logical placement
+  attempt; reuse the exact same key and arguments for retries; never reuse a
+  key for a different preview. A fresh cart after placement is a separate
+  checkout.
+- **Visible events and streaming.** Stream chat responses and visible
+  tool-call events (name, safe summarized arguments and safe result status),
+  cap tool steps and message lengths, set server-only model configuration
+  and usage limits, and keep the shared persisted cart updated so the website
+  and Genie show the same draft. Do not stream raw credentials, preview IDs
+  or untrusted text without bounded plain rendering.
+- **Out of scope for the handover.** OAuth, real payments, external delivery
+  integration, additional public MCP tools and production distributed rate
+  limiting remain separate decisions.
+
 ## Database design prepared in Phase 1B.2
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)

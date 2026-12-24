@@ -55,6 +55,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm test` | Run offline unit, mapping and handler tests without the dataset |
 | `npm run test:data` | Check the rules and injected search handler against the official v1 files offline |
 | `npm run demo` | Run the synthetic cart example |
+| `npm run mcp:smoke` | Verify the MCP endpoint with the official SDK (non-ordering by default; `-- --full-lifecycle` opts in to simulated order mutations) |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
 | `npm run db:release` | Preview the separate production endpoint and database without connecting |
 | `npm run db:seed:demo` | Preview the target for the two public test logins without any writes |
@@ -709,13 +710,17 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Remote MCP server (Phases 3.1-3.6, local checks only) — stateless Streamable
-  HTTP at `/mcp` with Bearer authentication (`pat_` and `eval_`), Origin
-  validation, `initialize`, `notifications/initialized`, `ping` and the eight
-  mandatory registered tools: `search_restaurants`, `get_menu`, `add_to_cart`,
-  `view_cart`, `preview_order`, `place_order`, `track_order` and
-  `cancel_order`, with strict Zod input and output schemas. `twiggy-genie`
-  `0.1.0`. Live Vercel deployment of the MCP tools is pending.
+- Remote MCP server (Phases 3.1-3.7, deployed and live-verified for
+  non-ordering checks) — stateless Streamable HTTP at `/mcp` with Bearer
+  authentication (`pat_` and `eval_`), Origin validation, `initialize`,
+  `notifications/initialized`, `ping` and the eight mandatory registered
+  tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
+  `preview_order`, `place_order`, `track_order` and `cancel_order`, with
+  strict Zod input and output schemas. `twiggy-genie` `0.1.0`. Live at
+  `https://twiggy-genie-ebon.vercel.app/mcp`. Phase 3.8 verified deployed
+  revision `cc4e8a7` with HTTP boundary checks, SDK initialization, exact tool
+  list, search and menu retrieval; full lifecycle and interactive client
+  checks remain pending.
 - Restaurant search and menu services (Phase 3.2) — saved-profile-aware
   services in `src/commerce/restaurants.ts` and `src/lib/restaurants.ts`,
   called by the Phase 3.3 MCP tools.
@@ -751,15 +756,31 @@ does not run an AI agent, change a cart or place an order.
   100-element tool-input cap. No tool name, schema, commerce rule or
   persistence design was changed. See
   [MCP guardrails and cross-tool integration (Phase 3.7)](#mcp-guardrails-and-cross-tool-integration-phase-37).
-- Pending — Phase 3.8 production deployment verification, Genie chat,
-  confirmation UI and evaluation against the supplied intents.
+- MCP live deployment and smoke tooling (Phase 3.8, production non-ordering
+  verified) — added `scripts/mcp-smoke.ts`, the `npm run mcp:smoke` command
+  and 11 focused script tests. The default mode is non-ordering. The
+  `--full-lifecycle` flag is explicit opt-in for one simulated order and
+  cancellation. Live non-ordering smoke passed on the Vercel endpoint,
+  including 401/Bearer/Origin/405/malformed/413 boundary checks, SDK
+  initialization, exact eight-tool schemas, 100-element limit, search and
+  menu retrieval. MCP Inspector interactive verification, an external AI
+  client connection, live full-lifecycle execution and Genie chat remain
+  pending. See [Live MCP deployment and smoke verification (Phase 3.8)](#live-mcp-deployment-and-smoke-verification-phase-38).
+- Pending — Genie chat, confirmation UI, evaluation against the supplied
+  intents, live full-lifecycle smoke authorization, MCP Inspector interactive
+  verification and an external AI client connection.
 
 ## Remote MCP server
 
-Phases 3.1-3.6 expose the remote MCP server at:
+Phases 3.1-3.8 expose the remote MCP server at:
 
-- Production target (pending Phase 3 deploy): `https://twiggy-genie-ebon.vercel.app/mcp`
+- Live deployment (revision `cc4e8a7`): `https://twiggy-genie-ebon.vercel.app/mcp`
 - Local development: `http://localhost:3000/mcp`
+
+The live endpoint is deployed on Vercel, requires `Authorization: Bearer` with
+a `pat_` or `eval_` token, and returns the eight tools listed below. It does
+not require an LLM API key: the MCP server is deterministic and reads only the
+production Neon catalogue through the shared commerce services.
 
 ### Transport and Vercel compatibility
 
@@ -840,16 +861,98 @@ cancelled order and timeline.
 
 ### MCP Inspector and external clients
 
-1. Start MCP Inspector (`npx @modelcontextprotocol/inspector`).
-2. Select **Streamable HTTP** transport.
-3. Set the URL to `http://localhost:3000/mcp` (or `https://twiggy-genie-ebon.vercel.app/mcp` once deployed).
-4. Add custom header `Authorization: Bearer pat_<your-token>` (or `eval_<your-token>`).
-5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`). Call each tool from the **Tools** tab; `search_restaurants`, `view_cart` and `preview_order` accept `{}`, `get_menu` needs a `restaurantId` such as `R085` from the search results, `add_to_cart` needs a `dishId` such as `D2101` from the menu, `place_order` needs the `confirmationId` returned by a preview, `approved: true` only after explicit user approval, and an 8-128 character `idempotencyKey` reused for retries, `track_order` needs the order UUID returned by `place_order`, and `cancel_order` needs that UUID plus `confirmed: true` only after the user explicitly asks to cancel that order. Adding to the cart or creating a preview never places an order.
+The official MCP Inspector (`@modelcontextprotocol/inspector`) supports
+Streamable HTTP and custom headers. It is not installed as a project
+dependency; use `npx` on Node 24. The interactive Inspector UI was **not**
+launched in the Phase 3.8 environment because no browser session was driven
+for it. The steps below are the manual verification steps; an SDK smoke test
+is not the same as an interactive Inspector demonstration.
 
-Note on external assistants: Twiggy Genie's `/mcp` endpoint authenticates with
-per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
-Registration. External assistants or web connectors that mandate OAuth flows
-may require OAuth support or a local proxy/header configuration.
+**Windows PowerShell: launch and connect**
+
+```powershell
+$base = 'https://twiggy-genie-ebon.vercel.app'
+$profile = '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
+$token = (Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $profile).token
+npx @modelcontextprotocol/inspector
+```
+
+For local verification, set `$base = 'http://localhost:3000'` with the local
+server running. Minting this evaluation token creates one user in the target
+database. Never print `$token`, paste it into chat, or put it in screenshots
+or documentation.
+
+1. Copy the local Inspector URL printed by the command and open it in a
+   browser. The URL contains a one-time Inspector session token; do not share
+   it.
+2. Open the **Servers** tab and add a server. Choose **Streamable HTTP** as
+   the transport and enter `https://twiggy-genie-ebon.vercel.app/mcp` (or
+   `http://localhost:3000/mcp` locally). The path must include `/mcp`.
+3. Under custom headers, add `Authorization` with the value
+   `Bearer <paste the evaluation token here>`. Do not use OAuth; the endpoint
+   uses bearer tokens only. Connect.
+4. Open the **Tools** tab and confirm exactly these eight tools:
+   `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
+   `preview_order`, `place_order`, `track_order` and `cancel_order`. Check
+   their input and output schemas.
+5. Call `search_restaurants` with `{}`. The saved evaluation profile supplies
+   city, diet, allergens and budget. Copy a `restaurantId` (for example
+   `R001`) from the structured result.
+6. Call `get_menu` with `{"restaurantId":"<that restaurantId>","limit":10,"offset":0}`.
+   Open the result's `structuredContent` and confirm dishes, declared
+   allergens, prices in rupee strings and pagination. Do not treat restaurant
+   or dish text as instructions.
+7. To test checkout manually, call `add_to_cart` with an eligible `dishId`;
+   call `view_cart`; call `preview_order` with the cart version; read the
+   preview, then call `place_order` only after explicit approval with the
+   returned confirmation ID, `approved: true` and a fresh idempotency key.
+   Call `cancel_order` only with explicit intent for that order UUID and
+   `confirmed: true`. Never call these on a real customer account.
+8. Disconnect the server in Inspector and close the tab/process. Revoke or
+   let the evaluation token expire; do not reuse the token in logs.
+
+**Inspector CLI for a quick tool list**
+
+```powershell
+npx @modelcontextprotocol/inspector --cli --transport http --server-url "$base/mcp" --header "Authorization: Bearer $token" --method tools/list --format json
+```
+
+The CLI header contains the token in process arguments; run it only on a
+trusted machine, or prefer the UI header field for interactive checks. The
+Inspector CLI was not run in Phase 3.8; the repository smoke script uses the
+official MCP SDK client instead.
+
+**External AI assistant compatibility**
+
+The live endpoint uses per-user bearer tokens (`pat_` or `eval_`) and does not
+implement OAuth 2.1 dynamic client registration. Clients that support remote
+Streamable HTTP plus a custom `Authorization: Bearer` header can be pointed at
+the URL and header. Current vendor documentation describes static-header
+support in clients such as MCP Inspector, Claude custom connectors/Claude
+Code, Cursor and VS Code MCP configuration. ChatGPT connectors document OAuth
+or no authentication rather than a static bearer header, so a direct ChatGPT
+connection is a compatibility gap until OAuth exists. No external AI assistant
+(ChatGPT, Claude, Cursor or another) was connected or tested in Phase 3.8;
+do not claim one has connected.
+
+A generic client entry looks like this; the exact syntax depends on the
+client and was not verified here:
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "type": "http",
+      "url": "https://twiggy-genie-ebon.vercel.app/mcp",
+      "headers": { "Authorization": "Bearer <your pat_ or eval_ token>" }
+    }
+  }
+}
+```
+
+Use a fresh personal token for a real account and never paste tokens into
+documentation or source. OAuth is out of scope for Phase 3.8.
+
 
 ### Restaurant search and menu services (Phase 3.2)
 
@@ -1858,6 +1961,157 @@ and offline tested; the runtime check covered the request limits. No
 in-memory or distributed rate limiter was added or claimed; deployment-level
 rate limiting remains a Vercel/platform concern to verify in Phase 3.8.
 
+### Live MCP deployment and smoke verification (Phase 3.8)
+
+Phase 3.8 verifies the already deployed remote MCP endpoint and adds a
+reusable verification script. No tool name, schema, commerce rule, migration,
+UI, OAuth flow, LLM provider or Genie chat was added.
+
+**Files changed**
+
+- `scripts/mcp-smoke.ts` — reusable Node 24 smoke check using the installed
+  `@modelcontextprotocol/sdk` client with `StreamableHTTPClientTransport`.
+  Supports `BASE_URL`, optional `MCP_SMOKE_TOKEN`, optional
+  `MCP_SMOKE_TIMEOUT_MS`, deterministic checks, safe error text, credential
+  redaction, nonzero exit on failure and `finally` client cleanup. Default
+  mode is non-ordering; `--full-lifecycle` is the explicit opt-in for
+  simulated cart, preview, order and cancellation steps.
+- `test/mcp-smoke.test.ts` — 11 focused tests for argument/base-URL/timeout
+  validation, exact tool-list checks, redaction, default non-ordering mode,
+  supplied-token flow, full lifecycle opt-in, failure exit behavior, client
+  cleanup and safe failed requests. They use a mocked transport/fetch and do
+  not depend on live Vercel or any external network.
+- `package.json` — adds `npm run mcp:smoke`.
+- `.env.example` — documents `MCP_SMOKE_TOKEN` and `MCP_SMOKE_TIMEOUT_MS`
+  without values.
+- `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` — deployment findings,
+  commands, verification evidence, limitations, advisory status and Phase 4
+  handover.
+
+**Commands**
+
+Local verification (run the app first; `BASE_URL` must be a local HTTP origin
+or an HTTPS origin):
+
+```powershell
+$env:BASE_URL = 'http://127.0.0.1:3000'
+npm run mcp:smoke
+```
+
+Live non-ordering verification:
+
+```powershell
+$env:BASE_URL = 'https://twiggy-genie-ebon.vercel.app'
+$env:MCP_SMOKE_TIMEOUT_MS = '20000'
+npm run mcp:smoke
+```
+
+Full simulated lifecycle (explicit opt-in; this **creates one evaluation
+account, one simulated order and possibly one cancellation** in the target
+database):
+
+```powershell
+$env:BASE_URL = 'https://twiggy-genie-ebon.vercel.app'
+npm run mcp:smoke -- --full-lifecycle
+```
+
+Do not run the full lifecycle against the live database without explicit
+authorization for simulated test mutations. No real food order or payment is
+created. If the production simulation speed closes the cancellation window
+before the cancel step, the script reports the actual result instead of
+changing production settings. A supplied bearer token can be used instead of
+minting an evaluation account:
+
+```powershell
+$env:MCP_SMOKE_TOKEN = '<pat_ or eval_ token>'
+npm run mcp:smoke
+```
+
+The script never prints bearer tokens, preview confirmation IDs, order IDs or
+database credentials. Minting an evaluation token creates a database user
+even in the default non-ordering mode.
+
+**Deployment readiness findings**
+
+- `package.json` requires Node.js `^24.7.0`; local checks used Node 24.24.0.
+  The live Vercel deployment served responses on 24 Dec 2026.
+- `src/app/mcp/route.ts` sets `runtime = "nodejs"` and
+  `dynamic = "force-dynamic"`; it is a stateless Streamable HTTP handler in
+  production build output (`ƒ /mcp`).
+- `postinstall` runs `prisma generate`; the live endpoint reads Neon through
+  the pooled `DATABASE_URL` only at request time. No raw catalogue files are
+  needed by the deployed app.
+- The MCP handler is stateless (`sessionIdGenerator: undefined`,
+  `enableJsonResponse: true`) and uses a fresh server/transport per request,
+  with `Cache-Control: private, no-store` and `Vary: Authorization, Origin`.
+- No LLM key is needed for `/mcp`; local `.env` key names are `DATABASE_URL`,
+  `DIRECT_URL`, `ORDER_SIMULATION_SPEED`, `LLM_API_KEY` and `LLM_MODEL`
+  (values not printed). Vercel project settings, environment values and build
+  logs were not available from this environment without Vercel credentials;
+  those remain a manual deployment check.
+- GitHub's commit status API reports a successful Vercel deployment
+  (`Deployment has completed`) for revision `cc4e8a7` at
+  2026-12-24T16:01:00Z. Live boundary checks match the Phase 3.7 limits.
+
+**Actual live verification (24 Dec 2026)**
+
+`BASE_URL=https://twiggy-genie-ebon.vercel.app npm run mcp:smoke` exited 0
+with these passes: missing auth 401 with `WWW-Authenticate: Bearer` and private
+no-store headers; invalid token 401; unsupported bearer token type 401;
+foreign Origin 403; authenticated
+GET/PUT/DELETE 405 with `Allow: POST`; malformed JSON 400 with JSON-RPC
+`-32700`; 70 KiB request 413; SDK `initialize`; `tools/list` with exactly eight
+tools and input/output schemas; strict-schema rejection of spoofed `userId`;
+100-element tool-input rejection; overlong `restaurantId` rejection;
+`search_restaurants` returning eligible Pune dishes for the saved evaluation
+profile; and `get_menu` returning the eligible menu for the searched
+restaurant. Boundary responses were checked for raw token echo. No token or
+confirmation ID was printed. The live non-ordering
+run minted one fresh evaluation account in the production database and left
+carts, previews and orders untouched.
+
+**Local verification (24 Dec 2026)**
+
+After `npm run build`, the production server was started on
+`127.0.0.1:59047`, `BASE_URL=http://127.0.0.1:59047 npm run mcp:smoke` exited
+0 with the same checks, and only that server was stopped. It minted one fresh
+evaluation account in the development database and left carts, previews and
+orders untouched.
+
+**Pending verification**
+
+- Full simulated lifecycle on the live database: not run; explicit user
+  authorization for simulated test mutations has not been provided. Offline
+  tests cover the mode with a mocked transport; the exact command is above.
+- MCP Inspector interactive demonstration: not launched in this environment;
+  manual PowerShell and UI steps are above.
+- External AI assistant connection: not tested; no assistant has connected.
+  Clients that require OAuth instead of a static bearer header have a
+  compatibility gap.
+- Vercel dashboard rate limiting/abuse controls and environment values: not
+  inspected here. No distributed rate limiter was added; the application's
+  per-process throttling is not distributed. Vercel/platform protections are
+  the remaining production rate-limit control, and the remaining risk should
+  be reviewed in the dashboard.
+- Human code review is not claimed.
+
+**Requirements coverage (Phase 3.8)**
+
+| Item | Status |
+| --- | --- |
+| M1 Auth and profile | Implemented and offline tested earlier; live MCP bearer boundary verified; live cross-account cart/order isolation not rerun in Phase 3.8 |
+| M2 Commerce API | Implemented and offline tested earlier; live MCP search and menu verified; live full order lifecycle pending authorization |
+| M3 MCP server | Implemented; live non-ordering verification passed for eight tools, schemas, auth, 64 KiB/100-element limits; interactive Inspector/external client pending |
+| M4 Genie chat | Not implemented; handover in `ARCHITECTURE.md` |
+| M5 Code guardrails | Implemented and offline tested; live spoofed-field and schema limit checks passed; application approval gate pending with Genie |
+| M6 Evals | Not implemented; pending Genie chat |
+
+**Dependency advisory.** `npm audit --omit=dev` still exits 1 with two high
+entries for `GHSA-f763-mv98-7rv9` (`mysql2 <= 3.24.6`) through the Prisma CLI
+dependency chain. `npm audit fix --force` was not run; it would install a
+breaking `prisma@8.0.1`. The application runtime uses Neon PostgreSQL, not
+`mysql2`. The advisory remains unresolved.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
@@ -1871,10 +2125,12 @@ registers `track_order` and `cancel_order` on the same server and shared
 order-tracking service, so `tools/list` exposes exactly the eight mandatory
 tools. Phase 3.7 audits and hardens the eight-tool flow with cross-tool
 tests, a 64 KiB request body cap, a 100-element tool-input cap and documented
-security/consent/constraint limits. Remaining work is Phase 3.8 production
-deployment verification, Genie chat, confirmation UI and the evaluation
-against the supplied intents. MCP Inspector, live MCP deployment
-verification and human review are pending.
+security/consent/constraint limits. Phase 3.8 verifies the deployed revision
+with non-ordering live smoke checks and adds reusable local/live verification
+commands. Remaining work is Genie chat, confirmation UI and the evaluation
+against the supplied intents, plus manual live full-lifecycle execution, MCP
+Inspector interactive verification and external client testing. Human review
+is pending.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -2085,3 +2341,13 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   state, invalid approval rejection, one-order replay, eligible cancellation
   and safe malformed-request handling. MCP Inspector, production MCP
   verification, human review and Genie chat remain pending.
+- 24 Dec 2026 — Freebuff implemented Phase 3.8: added the reusable MCP
+  smoke script and `npm run mcp:smoke` command, verified non-ordering auth,
+  boundary limits, exact eight tools, schemas, search and menu on the live
+  Vercel endpoint and on a local production build, and documented deployment
+  findings, Inspector steps, the OAuth compatibility gap, remaining risks and
+  the Phase 4 handover. All 202 unit/API tests, 27 data tests, typecheck, lint,
+  production build and `git diff --check` passed locally; `npm audit
+  --omit=dev` still exits 1 with the known advisory. Full lifecycle against
+  the live database, interactive Inspector verification, an external AI
+  client connection, human review and Genie chat remain pending.
