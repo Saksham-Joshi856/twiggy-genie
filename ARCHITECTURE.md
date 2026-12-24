@@ -196,16 +196,19 @@ flowchart TD
     CartTools --> Cart["runCart → planCart → quoteCart"]
     Server --> CheckoutTools["preview_order / place_order (Phase 3.5)"]
     CheckoutTools --> Checkout["runCheckout → checkoutTerms / approvalStep / recheck"]
+    Server --> OrderTools["track_order / cancel_order (Phase 3.6)"]
+    OrderTools --> Tracking["runTracking → advance"]
     API["Commerce HTTP API"] --> Commerce
     API --> Cart
     API --> Checkout
+    API --> Tracking
     Commerce --> Rules["Food and cart rules"]
     Cart --> Rules
     Checkout --> Rules
     Commerce --> DB
     Cart --> DB
     Checkout --> DB
-    Server -. "track_order / cancel_order (planned)" .-> Commerce
+    Tracking --> DB
 ```
 
 `src/app/mcp/route.ts` mounts `/mcp` on the Node.js runtime (`dynamic = "force-dynamic"`)
@@ -237,9 +240,11 @@ Phase 3.3 registers the read-only catalogue tools `search_restaurants` and
 `view_cart`, which reuse the same persisted cart service as `/api/cart`. Phase
 3.5 adds `preview_order` and `place_order`, which reuse the same persisted
 checkout service and `OrderPreview`/`Order` tables as `/api/orders/preview`
-and `/api/orders/place`. Phase 3.2 supplies the shared search and menu
-services called with the resolved `Identity` profile. The remaining commerce
-tools (`track_order`, `cancel_order`) are not registered yet.
+and `/api/orders/place`. Phase 3.6 adds `track_order` and `cancel_order`,
+which reuse `runTracking` and the shared `Order` table and timeline as the
+REST order routes. Phase 3.2 supplies the shared search and menu services
+called with the resolved `Identity` profile. These eight tools are the full
+mandatory MCP tool list.
 
 ## Restaurant search and menu services (Phase 3.2)
 
@@ -527,6 +532,111 @@ is no MCP-specific preview, cart or order store, and no migration was added.
   and an empty cart in MCP and REST. MCP Inspector, live deployment, human
   review and the remaining `track_order`/`cancel_order` tools remain pending.
 
+## Order tracking and cancellation MCP tools (Phase 3.6)
+
+```mermaid
+flowchart TD
+    Req["POST /mcp with Bearer token"] --> Handler["handleMcpRequest"]
+    Handler --> Identity["Authenticated Identity (id)"]
+    Identity --> Server["Fresh McpServer per request"]
+    Server --> Track["track_order"]
+    Server --> Cancel["cancel_order"]
+    Track --> Service["services.tracking = runTracking (src/lib/orders.ts)"]
+    Cancel --> Service
+    Service --> Rules["advance (src/commerce/orders.ts)"]
+    Service --> DB[("Postgres Order, OrderItem, Restaurant")]
+    REST["/api/orders, /api/orders/<id>, /api/orders/<id>/cancel"] --> Service
+```
+
+`src/mcp/tools.ts` adds strict Zod input schemas for `track_order` and
+`cancel_order`, one shared tracked-order output schema, text summaries and
+`registerOrderTools`. `src/mcp/server.ts` registers both tools on each
+request-scoped server with the verified `Identity.id` only. `src/app/mcp/route.ts`
+binds `tracking: runTracking` from `src/lib/orders.ts`, the same service and
+Prisma tables used by the REST order handlers. There is no separate MCP order
+store, no new lifecycle, no background worker and no migration. The only
+shared-service extension is `restaurantId` on `TrackedOrder`, filled from the
+existing `Order.restaurantId` column and also added to the REST tracking
+response, because the brief requires restaurant ID and name.
+
+- **Order lifecycle and timeline.** `advance` keeps the existing simulator
+  policy: milestones are due at 0%, 10%, 30%, 70% and 100% of
+  `etaMinutes * 60_000 / simulationSpeed` after placement (`PLACED`,
+  `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`), with fractional
+  milliseconds rounded up. `simulationSpeed` is stored on the order at
+  placement from `ORDER_SIMULATION_SPEED` (valid 1–300, default 1). Progress is
+  time-derived from `placedAt` and the PostgreSQL `clock_timestamp()` sampled
+  inside the owner-filtered, row-locked transaction, then persisted on read; a
+  late read records every missed milestone at its due timestamp. `CANCELLED` is
+  terminal and allowed only while the order is `PLACED` or `ACCEPTED`. Timeline
+  events are in lifecycle order; unreached stages have `at: null`, and after
+  cancellation unreached stages are omitted and the `CANCELLED` event is
+  included. Terminal orders (`CANCELLED`, `DELIVERED`) are never rewritten.
+- **track_order.** Input is strict `{ orderId }` with UUID validation in the
+  tool (`INVALID_INPUT` for malformed shapes). The tool calls
+  `runTracking(identity.id, { type: "track", id })` and maps the existing
+  `TrackedOrder` to exact two-decimal INR strings (`unitRupees`, `lineRupees`,
+  `totalRupees`), status, timestamps, `etaMinutes`, `estimatedDeliveryAt`,
+  `simulationSpeed`, `deliveryCity`, `canCancel` and the timeline. It does not
+  expose a delivery address, GPS coordinates, delivery agents, driver
+  locations or invented events. Unknown orders and other users' orders both
+  return the same `ORDER_NOT_FOUND`. Because reads persist simulated milestone
+  changes, the annotations are `readOnlyHint: false`, `destructiveHint:
+  false`, `idempotentHint: true` and `openWorldHint: false`; the tool never
+  cancels, clears a cart or places an order.
+- **cancel_order.** Input is strict `{ orderId, confirmed: true }`. A missing
+  or false `confirmed` fails SDK validation; ownership comes only from the
+  bearer token, and user IDs, statuses, prices or policy overrides are
+  rejected. The tool calls `runTracking(identity.id, { type: "cancel", id })`.
+  The service locks the owner-filtered order row (`FOR UPDATE`), advances due
+  milestones and cancels only while `PLACED` or `ACCEPTED`, before `PREPARING`
+  starts at the 30% boundary. At or after that boundary the service leaves the
+  order uncancelled (persisting only milestone progress already due) and the
+  tool returns `TOO_LATE_TO_CANCEL` with reason `Cancellation closed when
+  preparation started.` A cancelled order is returned with `status:
+  "CANCELLED"`, `canCancel: false`, `estimatedDeliveryAt: null` and the final
+  `CANCELLED` event. Repeating a successful cancellation returns the same
+  cancelled order and timeline with no duplicate event; concurrent cancels
+  serialize on the row lock and get the same timestamp; a cancelled order
+  never becomes delivered. Cancellation never restores or creates a cart and
+  never simulates a refund or payment. The annotations are `readOnlyHint:
+  false`, `destructiveHint: true`, `idempotentHint: true` and `openWorldHint:
+  false`; the description requires explicit user intent for that specific
+  order and documents the consent limitation: `confirmed: true` is a
+  caller-supplied declaration, not independent proof of human consent.
+- **Ownership, shared persistence and errors.** Both tools use the trusted
+  request-scoped `Identity.id`; unknown and foreign orders share the same
+  `ORDER_NOT_FOUND` response (`Order unavailable.`), and REST retains its 404,
+  409 and 200 behavior. REST and MCP operate on the same `Order` rows and
+  timelines in both directions. Expected MCP failures preserve
+  `INVALID_INPUT`, `ORDER_NOT_FOUND`, `TOO_LATE_TO_CANCEL` and
+  `ORDERS_UNAVAILABLE` and return `isError: true` with `Error [CODE]: reason`
+  text and no `structuredContent`; unexpected service or mapping failures
+  return safe `ORDERS_UNAVAILABLE` text (`Couldn’t check orders. Try again.`)
+  without raw database details, stack traces, tokens or other users' data.
+- **Checks and runtime evidence.** Ten new SDK-client tests in
+  `test/mcp-order-tools.test.ts` use the existing Streamable HTTP fixture, the
+  real pure `advance` simulator and a controlled clock; protocol and tool
+  tests now expect exactly eight tools. They cover schemas, persisted items and
+  rupee totals, progression and late reads, invalid/unknown/foreign IDs,
+  successful/repeated/concurrent cancellation, the eligibility cutoff and
+  delivered orders, cancelled orders never becoming delivered, rejected
+  cancellations, REST↔MCP tracking and cancellation sharing, personal and
+  evaluation tokens, revoked tokens, unauthenticated/foreign-Origin rejection,
+  bypass-field rejection, identity isolation and safe failures. `npm test`
+  passes 180 tests and `npm run test:data` passes 27; typecheck, lint, build
+  and `git diff --check` pass. A local runtime check against the development
+  `.env` database (host `ep-dark-leaf-birkh0kn`, separate from `.env.release`,
+  `ORDER_SIMULATION_SPEED=10`) used a fresh server on `127.0.0.1:59031` and
+  one fresh evaluation account without printing tokens. It verified exactly
+  eight tools, search/menu/cart/preview, an explicitly authorized simulated
+  placement, MCP and REST tracking with matching shared fields, MCP
+  cancellation, the same cancelled state and timeline through REST, repeated
+  cancellation through MCP and REST with one `CANCELLED` event, matching order
+  history and an empty cart unchanged by cancellation. The temporary script
+  was deleted and the server stopped. MCP Inspector, live deployment, human
+  review and Phases 3.7–3.8 remain pending.
+
 ## Database design prepared in Phase 1B.2
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)
@@ -724,7 +834,8 @@ rows default to real time. `src/commerce/orders.ts` computes each deadline
 from the original placement, ETA and speed, rounding fractional milliseconds
 up. A late read fills every missed timestamp. Terminal states remain final.
 
-History, tracking and cancellation all call `runTracking`. It filters by
+History, tracking and cancellation all call `runTracking`, including the MCP
+`track_order` and `cancel_order` tools added in Phase 3.6. It filters by
 the authenticated owner, locks matching rows in a consistent order and
 then samples the PostgreSQL clock. The transaction applies elapsed
 milestones before evaluating cancellation. A late request commits the
@@ -733,9 +844,13 @@ see the same final timestamp. A read within an unchanged stage skips the
 update. The transaction never touches a cart or spends a second approval.
 
 History uses a cursor on placement time and UUID, with one extra row to
-detect another page. A cursor must belong to the caller. The API returns
-the current restaurant name, saved order lines and city. It omits the
-street address, owner and preview IDs. Each detail view polls only while
+detect another page. A cursor must belong to the caller. The REST API and MCP tools return
+the current restaurant ID and name, saved order lines and city. They omit the
+street address, owner and preview IDs. Cancellation returns the same
+persisted contract in both interfaces: success while `PLACED` or `ACCEPTED`
+(before preparation starts), the same cancelled order on a retry with no
+new timeline event, and a too-late rejection without cancelling once
+preparation starts. Each detail view polls only while
 open and active. Switching views or sessions aborts outstanding reads.
 Database locks serialize concurrent reads of the same order. The benefit
 is one policy for reads and cancellation without a background worker.

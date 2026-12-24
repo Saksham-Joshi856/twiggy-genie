@@ -1,6 +1,7 @@
 import { accounts } from "../../lib/accounts.ts";
 import { runCart } from "../../lib/cart.ts";
 import { runCheckout } from "../../lib/checkout.ts";
+import { runTracking } from "../../lib/orders.ts";
 import { getPrisma } from "../../lib/prisma.ts";
 import { getMenu, searchRestaurants } from "../../lib/restaurants.ts";
 import { handleMcpRequest } from "../../mcp/handler.ts";
@@ -15,7 +16,8 @@ const services: McpServices = {
   searchRestaurants: (profile, filters, options) => searchRestaurants(getPrisma(), profile, filters, options),
   getMenu: (profile, restaurantId) => getMenu(getPrisma(), profile, restaurantId),
   cart: runCart,
-  checkout: runCheckout
+  checkout: runCheckout,
+  tracking: runTracking
 };
 
 export function POST(request: Request) {

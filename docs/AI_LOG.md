@@ -786,6 +786,104 @@ Vercel deployment, human review, Genie chat and the remaining two tools
 
 Proposed commit — `Add preview_order and place_order MCP tools`
 
+## 23 Dec 2026 · Phase 3.6 · Order tracking and cancellation MCP tools
+
+Freebuff implemented Phase 3.6. Phase 3.5 was already committed as `55769f3`
+(`Add order preview and checkout to MCP`) with a clean working tree before
+work started. Baseline `npm test` passed 170 tests, `npm run test:data` passed
+27, and `npm run typecheck` and `npm run lint` exited 0. Exactly two more
+tools are registered on the request-scoped `/mcp` server: `track_order` and
+`cancel_order`. `tools/list` now returns exactly the eight mandatory tools:
+`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`,
+`place_order`, `track_order` and `cancel_order`. Both reuse the existing
+`runTracking` service in `src/lib/orders.ts` and the shared `Order` table and
+timeline, with no separate MCP order store, no migration and no background
+worker.
+
+| File | Purpose |
+| --- | --- |
+| `src/mcp/tools.ts` | Add strict `track_order`/`cancel_order` input schemas, shared tracked-order output schema, summaries, safe order errors and `registerOrderTools` |
+| `src/mcp/server.ts` | Register the order tools on each request-scoped server with the verified `Identity.id` |
+| `src/app/mcp/route.ts` | Bind `tracking: runTracking` beside the existing catalogue, cart and checkout services |
+| `src/commerce/orders.ts`, `src/lib/orders.ts` | Add `restaurantId` to the shared `TrackedOrder` view from the existing `Order.restaurantId` column (also present in the REST tracking response) |
+| `test/mcp-fixture.ts` | Extend in-memory orders with simulator timestamps and add an in-memory `TrackingService` using the real pure `advance` rules and controlled clock; add per-store tracking helper and service wiring |
+| `test/mcp-order-tools.test.ts` | Add 10 SDK-client tests for schemas, tracking fields and progression, invalid/unknown/foreign IDs, cancellation eligibility and retries, concurrency, cancelled orders staying final, REST↔MCP sharing, auth, bypass-field rejection and safe failures |
+| `test/mcp-tools.test.ts`, `test/mcp-protocol.test.ts` | Expect exactly eight tools, updated annotations and schemas, and a genuinely unregistered tool name (`rate_order`) for the not-found check |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document eight tools, exact track/cancel contracts, lifecycle, timeline, cancellation policy, retry and concurrency behavior, consent limit, shared persistence, checks, runtime and remaining Phase 3.7/3.8 work |
+
+`track_order` takes strict `{ orderId }` (UUID shape checked by the tool) and
+returns the existing tracked-order contract mapped to exact rupee strings:
+`orderId`, `restaurant { restaurantId, name }`, items with `dishId`, `name`,
+`quantity`, `unitRupees`, `lineRupees`, `totalRupees`, `status`, `placedAt`,
+`etaMinutes`, `estimatedDeliveryAt`, `simulationSpeed`, `deliveryCity`,
+`canCancel` and `timeline[]` (`{ status, at }`, with `at: null` for unreached
+stages). Unknown and foreign orders both return `ORDER_NOT_FOUND` (`Order
+unavailable.`). Because the existing simulator persists elapsed milestone
+changes on reads, the tool declares `readOnlyHint: false`,
+`destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`; it
+never cancels.
+
+`cancel_order` takes strict `{ orderId, confirmed: true }`, matching the REST
+`{"confirmed":true}` contract. It returns the same tracked-order output with
+`status: CANCELLED`, `canCancel: false`, `estimatedDeliveryAt: null` and the
+final `CANCELLED` timeline event. Existing rules are preserved: cancellation
+is allowed only while `PLACED` or `ACCEPTED`, before `PREPARING` starts at the
+30% of ETA (divided by the stored simulation speed) boundary; at or after that
+boundary the tool returns `TOO_LATE_TO_CANCEL` (`Cancellation closed when
+preparation started.`) and never sets `CANCELLED`, though the existing service
+still persists milestones already due at the sampled database time. Repeated
+cancellation of a cancelled order succeeds with the same order, timestamp and
+timeline and adds no duplicate event; concurrent cancellations serialize on
+the owner-filtered `FOR UPDATE` row lock and share one cancellation timestamp;
+cancelled orders never progress to delivered. Cancellation never restores or
+creates a cart and never simulates a refund or payment. Annotations:
+`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`,
+`openWorldHint: false`. Both tool descriptions require explicit intent, and
+`confirmed: true` is documented as a caller declaration, not independent proof
+of human consent. No user ID, status, price or policy override is accepted.
+Expected failures use `isError: true` with `Error [CODE]: reason` text and no
+`structuredContent`; unexpected failures use safe `ORDERS_UNAVAILABLE` text.
+
+Corrections during development: the first run of the new failure test called
+`track_order` with the intentionally failing tracking service for its final
+"order unchanged" check, so it failed with `ORDERS_UNAVAILABLE`; the check now
+uses a normal client. One duplicated assertion line was removed. The earlier
+concern that the task brief suggested `readOnlyHint: true` for `track_order`
+if it did not persist state was resolved by inspecting `runTracking`, which
+persists status changes on reads; the annotation and description therefore
+state `readOnlyHint: false`.
+
+Automated checks on Node 24.24.0: `npm test` passed 180 unit/API tests (10 new),
+`npm run test:data` passed 27, and `npm run typecheck`, `npm run lint`,
+`npm run build` and `git diff --check` exited 0. `npm audit --omit=dev` exited 1
+with the known two high entries from the `mysql2` advisory
+GHSA-f763-mv98-7rv9 through the Prisma CLI; no upgrade or `npm audit fix
+--force` was run. `git status --short` shows only the Phase 3.6 files.
+
+Local runtime verification used the development `.env` database (host
+`ep-dark-leaf-birkh0kn`, separate from the `.env.release` endpoint) with the
+development `ORDER_SIMULATION_SPEED=10` and a fresh development server on
+`127.0.0.1:59031` (port checked free first). One fresh evaluation account
+(Bengaluru, vegetarian, excludes peanut, ₹1000) was created. Raw bearer
+tokens, preview tokens and confirmation IDs were never printed or persisted;
+the temporary script in the system temp folder was deleted and only that
+server was stopped. The check verified `initialize`, `tools/list` with exactly
+eight tools, search and menu selection, `add_to_cart`, `view_cart`, a matching
+`preview_order`, an explicitly authorized simulated `place_order`,
+`track_order` with actual items, total, status and timeline, REST
+`GET /api/orders/<orderId>` matching MCP on all shared fields, an explicitly
+authorized `cancel_order` returning `CANCELLED` with one `CANCELLED` event and
+null `estimatedDeliveryAt`, `track_order` matching the cancelled state, REST
+returning the same cancelled state and timeline, repeated cancellation through
+MCP and REST keeping one `CANCELLED` event, REST order history showing one
+cancelled order with no duplicate event, and the cart empty after placement and
+unchanged by cancellation. The runtime created one evaluation account and one
+simulated cancelled order in the development database. MCP Inspector, live
+Vercel deployment, human review, Phase 3.7 cross-tool hardening and Phase 3.8
+production deployment verification remain pending.
+
+Proposed commit — `Add track_order and cancel_order MCP tools`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

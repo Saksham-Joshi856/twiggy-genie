@@ -554,7 +554,7 @@ require the page origin. Responses are private and bypass shared caches.
 | Request | Result |
 | --- | --- |
 | `GET /api/orders` | Newest first, with `orders` and `next`. If present, use `?before=<next>` for the older page |
-| `GET /api/orders/<orderId>` | `order` with status, ISO timeline, item snapshots, total in paise, speed, projected delivery and `canCancel` |
+| `GET /api/orders/<orderId>` | `order` with restaurant ID and name, status, ISO timeline, item snapshots, total in paise, speed, projected delivery and `canCancel` (Phase 3.6 adds `restaurantId`; all earlier fields are unchanged) |
 | `POST /api/orders/<orderId>/cancel` | Send JSON `{"confirmed":true}`. Returns the cancelled order. Repeating it keeps the same timestamp |
 
 Use the full order UUID from checkout. Unknown fields and malformed IDs
@@ -709,13 +709,13 @@ does not run an AI agent, change a cart or place an order.
 - Cart — authenticated reads and edits, persisted limits and a responsive drawer.
 - Checkout — itemized previews, approval checks, retry protection and simulated orders.
 - Orders — history, progress, cancellation and a configurable simulation speed.
-- Remote MCP server (Phases 3.1-3.5, local checks only) — stateless Streamable
+- Remote MCP server (Phases 3.1-3.6, local checks only) — stateless Streamable
   HTTP at `/mcp` with Bearer authentication (`pat_` and `eval_`), Origin
-  validation, `initialize`, `notifications/initialized`, `ping` and six
-  registered tools, `search_restaurants`, `get_menu`, `add_to_cart`,
-  `view_cart`, `preview_order` and `place_order`, with strict Zod input and
-  output schemas. `twiggy-genie` `0.1.0`. Live Vercel deployment of the MCP
-  tools is pending.
+  validation, `initialize`, `notifications/initialized`, `ping` and the eight
+  mandatory registered tools: `search_restaurants`, `get_menu`, `add_to_cart`,
+  `view_cart`, `preview_order`, `place_order`, `track_order` and
+  `cancel_order`, with strict Zod input and output schemas. `twiggy-genie`
+  `0.1.0`. Live Vercel deployment of the MCP tools is pending.
 - Restaurant search and menu services (Phase 3.2) — saved-profile-aware
   services in `src/commerce/restaurants.ts` and `src/lib/restaurants.ts`,
   called by the Phase 3.3 MCP tools.
@@ -735,13 +735,20 @@ does not run an AI agent, change a cart or place an order.
   approval stage, frozen quote, current cart/profile/menu and idempotency,
   places a simulated order transactionally and clears the cart. REST and MCP
   share previews and orders. See [Order checkout MCP tools](#order-checkout-mcp-tools-phase-35).
-- Pending — the remaining two mandatory MCP commerce tools (`track_order`,
-  `cancel_order`), Genie chat, confirmation UI and evaluation against the
-  supplied intents.
+- MCP order tools (Phase 3.6, automated checks and one local runtime check
+  only) — `track_order` and `cancel_order` reuse the existing Prisma-backed
+  `runTracking` service and shared `Order` table. Tracking returns the actual
+  persisted order and advances time-derived simulated milestones; cancellation
+  is allowed only while PLACED or ACCEPTED, is final, and is safe to repeat.
+  REST and MCP share the same orders and timelines. See
+  [Order tracking and cancellation MCP tools](#order-tracking-and-cancellation-mcp-tools-phase-36).
+- Pending — Phase 3.7 cross-tool hardening review, Phase 3.8 production
+  deployment verification, Genie chat, confirmation UI and evaluation against
+  the supplied intents.
 
 ## Remote MCP server
 
-Phases 3.1-3.5 expose the remote MCP server at:
+Phases 3.1-3.6 expose the remote MCP server at:
 
 - Production target (pending Phase 3 deploy): `https://twiggy-genie-ebon.vercel.app/mcp`
 - Local development: `http://localhost:3000/mcp`
@@ -817,13 +824,19 @@ user, then call `place_order` with the returned `confirmationId`,
 a retry. Do not send `approved: true` without explicit user approval, and do
 not print tokens or confirmation IDs.
 
+To check an order, call `track_order` with the order UUID from `place_order`
+and call `cancel_order` with that `orderId` and `confirmed: true` only when the
+user explicitly asks to cancel that specific order. Cancellation is permanent
+and closes when preparation starts; repeating a cancellation returns the same
+cancelled order and timeline.
+
 ### MCP Inspector and external clients
 
 1. Start MCP Inspector (`npx @modelcontextprotocol/inspector`).
 2. Select **Streamable HTTP** transport.
 3. Set the URL to `http://localhost:3000/mcp` (or `https://twiggy-genie-ebon.vercel.app/mcp` once deployed).
 4. Add custom header `Authorization: Bearer pat_<your-token>` (or `eval_<your-token>`).
-5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` and `place_order`). Call each tool from the **Tools** tab; `search_restaurants`, `view_cart` and `preview_order` accept `{}`, `get_menu` needs a `restaurantId` such as `R085` from the search results, `add_to_cart` needs a `dishId` such as `D2101` from the menu, and `place_order` needs the `confirmationId` returned by a preview, `approved: true` only after explicit user approval, and an 8-128 character `idempotencyKey` reused for retries. Adding to the cart or creating a preview never places an order.
+5. Connect and inspect `ping` and `tools/list` (exactly `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`). Call each tool from the **Tools** tab; `search_restaurants`, `view_cart` and `preview_order` accept `{}`, `get_menu` needs a `restaurantId` such as `R085` from the search results, `add_to_cart` needs a `dishId` such as `D2101` from the menu, `place_order` needs the `confirmationId` returned by a preview, `approved: true` only after explicit user approval, and an 8-128 character `idempotencyKey` reused for retries, `track_order` needs the order UUID returned by `place_order`, and `cancel_order` needs that UUID plus `confirmed: true` only after the user explicitly asks to cancel that order. Adding to the cart or creating a preview never places an order.
 
 Note on external assistants: Twiggy Genie's `/mcp` endpoint authenticates with
 per-user Bearer tokens (`pat_` / `eval_`) rather than OAuth 2.1 Dynamic Client
@@ -1445,6 +1458,251 @@ placement, both MCP `view_cart` and REST `GET /api/cart` showed an empty cart
 at version 2 with no restaurant. MCP Inspector, live Vercel deployment, human
 review and the remaining two tools are still pending.
 
+### Order tracking and cancellation MCP tools (Phase 3.6)
+
+Phase 3.6 registers the last two mandatory tools on each request-scoped MCP
+server: `track_order` and `cancel_order`. `tools/list` now returns exactly
+eight tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
+`preview_order`, `place_order`, `track_order` and `cancel_order`. Both use the
+official SDK `registerTool` API with strict Zod input and output schemas and
+call the existing `runTracking` service from `src/lib/orders.ts`, which uses
+the pure `advance` simulator in `src/commerce/orders.ts`. The route binds
+`tracking: runTracking` on the same Prisma client as `GET /api/orders`,
+`GET /api/orders/<orderId>` and `POST /api/orders/<orderId>/cancel`. There is
+no separate MCP order store, no migration and no background worker. The
+smallest shared-service extension was adding `restaurantId` (already on the
+`Order` row) to `TrackedOrder` and the REST order response, because the brief
+requires both restaurant ID and name for order tracking.
+
+**Trusted identity and guardrails.** Both tools receive only the verified
+`Identity.id` from the Bearer token. Neither accepts `userId`, `accountId`,
+access tokens, status, prices, totals or cancellation-policy overrides;
+unknown fields are rejected by Zod. Personal (`pat_`) and evaluation (`eval_`)
+tokens, expiry and revocation checks, Origin validation, identity isolation
+and `Cache-Control: private, no-store` are unchanged. Unknown orders and
+orders owned by another account return the same `ORDER_NOT_FOUND` text, so the
+tools do not reveal whether another user's order exists. Raw database errors,
+stack traces, tokens and other users' order data are never returned.
+
+**Order lifecycle and timeline.** The existing simulator policy is preserved.
+Each order stores `placedAt`, `etaMinutes`, `simulationSpeed` (captured at
+placement from `ORDER_SIMULATION_SPEED`, default 1) and nullable milestone
+timestamps. Milestones are due at 0%, 10%, 30%, 70% and 100% of
+`etaMinutes * 60_000 / simulationSpeed` after placement: `PLACED`,
+`ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`. Progress is
+time-derived from the stored placement time and the PostgreSQL clock
+(`clock_timestamp()` sampled inside the transaction after row locks), then
+persisted on read. There is no timer or scheduled job. A late read records
+every missed milestone at its due timestamp. `CANCELLED` is terminal and is
+recorded only while the order is `PLACED` or `ACCEPTED`. The timeline lists
+events in lifecycle order: stages not yet reached have `at: null`; after a
+cancellation unreached stages are omitted and the final `CANCELLED` event is
+included. Terminal orders (`CANCELLED`, `DELIVERED`) are never rewritten by
+later reads or cancellation retries.
+
+#### track_order
+
+Input schema (`z.strictObject`):
+
+| Input | Contract |
+| --- | --- |
+| `orderId` | Required string up to 100 characters in UUID form, as returned by `place_order` or shown on the website order page. Malformed shapes return `INVALID_INPUT` before the service runs. Unknown and other accounts' orders return `ORDER_NOT_FOUND`. |
+
+Output `structuredContent` fields: `ok: true`, `currency: "INR"`, `orderId`,
+`restaurant { restaurantId, name }`, `items[]` with `dishId`, `name`,
+`quantity`, `unitRupees`, `lineRupees`, `totalRupees`, `status` (`PLACED`,
+`ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED` or `CANCELLED`),
+`placedAt`, `etaMinutes`, `estimatedDeliveryAt` (ISO timestamp or `null` in a
+final state), `simulationSpeed`, `deliveryCity`, `canCancel` and `timeline[]`
+of `{ status, at }` with `at: null` for stages not yet reached. Money is shown
+as exact two-decimal INR rupee strings converted from integer paise; no paise
+field is exposed. The response matches the existing tracking contract and does
+not include a delivery address, GPS coordinates, delivery agents, live driver
+locations or invented tracking events. Example (fixture values):
+
+```json
+{
+  "ok": true,
+  "currency": "INR",
+  "orderId": "0b0e7f8e-5d1a-4c5e-9f7a-2c7b8e6d9a10",
+  "restaurant": { "restaurantId": "R001", "name": "Dosa Corner" },
+  "items": [
+    { "dishId": "D0001", "name": "Masala Dosa", "quantity": 1, "unitRupees": "272.00", "lineRupees": "272.00" }
+  ],
+  "totalRupees": "272.00",
+  "status": "PLACED",
+  "placedAt": "2026-12-23T12:00:00.000Z",
+  "etaMinutes": 10,
+  "estimatedDeliveryAt": "2026-12-23T12:10:00.000Z",
+  "simulationSpeed": 1,
+  "deliveryCity": "Bengaluru",
+  "canCancel": true,
+  "timeline": [
+    { "status": "PLACED", "at": "2026-12-23T12:00:00.000Z" },
+    { "status": "ACCEPTED", "at": null },
+    { "status": "PREPARING", "at": null },
+    { "status": "OUT_FOR_DELIVERY", "at": null },
+    { "status": "DELIVERED", "at": null }
+  ]
+}
+```
+
+Example text summary (first lines):
+
+```text
+Order status: order 0b0e7f8e-5d1a-4c5e-9f7a-2c7b8e6d9a10 at Dosa Corner (R001), delivery city Bengaluru.
+Status: PLACED. This order can still be cancelled before preparation starts.
+- 1 × Masala Dosa (D0001): ₹272.00 each, line total ₹272.00
+Total: ₹272.00 INR.
+Placed at: 2026-12-23T12:00:00.000Z. Estimated delivery: 10 min, expected by 2026-12-23T12:10:00.000Z.
+Timeline: PLACED at 2026-12-23T12:00:00.000Z; ACCEPTED (not reached); PREPARING (not reached); OUT_FOR_DELIVERY (not reached); DELIVERED (not reached).
+This is a simulated order. No real payment or delivery happened.
+```
+
+Because `runTracking` persists elapsed milestone changes on reads, `track_order`
+declares `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint:
+true` and `openWorldHint: false`. Its description states this explicitly. It
+never cancels, clears a cart or places an order, and repeated reads at the
+same time are idempotent.
+
+#### cancel_order
+
+Input schema (`z.strictObject`):
+
+| Input | Contract |
+| --- | --- |
+| `orderId` | Required string up to 100 characters in UUID form. Malformed shapes return `INVALID_INPUT`; unknown and other accounts' orders return `ORDER_NOT_FOUND` without revealing existence. |
+| `confirmed` | Literal `true`. Missing or `false` is rejected by SDK input validation with `isError: true` and no `structuredContent`; the server never defaults or manufactures confirmation. Mirrors the existing REST cancellation field `{"confirmed": true}`. |
+
+`cancel_order` is a permanent state-changing tool. Its description requires
+explicit user intent to cancel that specific order and forbids cancelling as
+a side effect of tracking, searching or cart tools. It declares
+`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`
+(repeating a successful cancellation returns the same cancelled order and
+timeline with no new event) and `openWorldHint: false`.
+
+A successful call returns the same output schema as `track_order` with the
+actual resulting order: `status: "CANCELLED"`, `canCancel: false`,
+`estimatedDeliveryAt: null`, and a final `CANCELLED` timeline event at the
+cancellation timestamp. Example (fixture values, after cancelling 30 seconds
+after placement):
+
+```json
+{
+  "ok": true,
+  "currency": "INR",
+  "orderId": "0b0e7f8e-5d1a-4c5e-9f7a-2c7b8e6d9a10",
+  "restaurant": { "restaurantId": "R001", "name": "Dosa Corner" },
+  "items": [
+    { "dishId": "D0001", "name": "Masala Dosa", "quantity": 1, "unitRupees": "272.00", "lineRupees": "272.00" }
+  ],
+  "totalRupees": "272.00",
+  "status": "CANCELLED",
+  "placedAt": "2026-12-23T12:00:00.000Z",
+  "etaMinutes": 10,
+  "estimatedDeliveryAt": null,
+  "simulationSpeed": 1,
+  "deliveryCity": "Bengaluru",
+  "canCancel": false,
+  "timeline": [
+    { "status": "PLACED", "at": "2026-12-23T12:00:00.000Z" },
+    { "status": "CANCELLED", "at": "2026-12-23T12:00:30.000Z" }
+  ]
+}
+```
+
+**Cancellation policy and eligibility.** The existing policy is reused without
+inventing a time limit. Ownership comes from the authenticated account. After
+advancing due milestones to the database clock, cancellation is allowed only
+while the order is `PLACED` or `ACCEPTED`, before `PREPARING` starts (30% of ETA
+divided by the saved simulation speed). At exactly that boundary and after it,
+the order is `PREPARING`, `OUT_FOR_DELIVERY` or `DELIVERED`; cancellation
+returns `TOO_LATE_TO_CANCEL` with reason `Cancellation closed when preparation
+started.` and never sets `CANCELLED`. As in the existing REST API, that request
+still persists any simulator milestones already due at the sampled database
+time (normal read progression), but it leaves the order uncancelled and adds
+no cancellation event. A repaired or failed cancellation never restores a
+delivered or cancelled order. Cancellation never recreates or restores the
+saved cart, never touches a newer cart, and never simulates a refund or real
+payment.
+
+**Repeated and concurrent cancellation.** Cancelling an already `CANCELLED`
+order succeeds again and returns the same cancelled order, timestamp and
+timeline; no duplicate `CANCELLED` event is added and the order stays final.
+Concurrent cancellations are serialized by the existing transaction row lock
+(`SELECT ... FOR UPDATE` filtered by the authenticated owner and order ID), so
+both calls return the same stored cancellation timestamp and one timeline
+event. A cancelled order never progresses to delivered, even long after its
+ETA.
+
+**Consent limitation.** `confirmed: true` is validated like the existing REST
+field and is a declaration by the calling assistant, not independent
+cryptographic proof of human consent. Cancellation changes the order
+permanently, so the tool description requires explicit user intent for that
+specific order. This phase does not add a Genie confirmation UI or a separate
+consent mechanism, and no order is cancelled automatically as a side effect of
+any other tool.
+
+**Errors.** Expected failures preserve the existing order codes
+`INVALID_INPUT`, `ORDER_NOT_FOUND` (`Order unavailable.`),
+`TOO_LATE_TO_CANCEL` and `ORDERS_UNAVAILABLE`. They return `isError: true`
+with `Error [CODE]: reason` text and no `structuredContent`. Unexpected service
+or mapping failures return the safe text `Couldn’t check orders. Try again.`
+without database details, stack traces, tokens or other users' data. Input
+schema failures return the SDK input validation error.
+
+**Shared REST/MCP order state.** Both tools call `runTracking`, the same
+service used by `/api/orders`, `/api/orders/<orderId>` and
+`/api/orders/<orderId>/cancel`, over the same persisted `Order` rows and
+timeline. Orders placed through REST are tracked and cancelled through MCP,
+and orders placed through MCP are tracked and cancelled through REST. REST
+keeps its existing responses: `404 ORDER_NOT_FOUND` for missing or foreign
+orders, `409 TOO_LATE_TO_CANCEL` with the current order for a late cancel and
+`200` with the same cancelled order on a repeat. REST order tracking still
+omits the delivery address; the MCP tracking output follows that existing
+contract and does not invent it. The only shared-response addition is
+`restaurantId` on the tracked order object for both REST and MCP.
+
+**Tests and validation.** Ten new SDK-client tests in
+`test/mcp-order-tools.test.ts` use the existing Streamable HTTP fixture, the
+real pure `advance` simulator and controlled clock. They cover the eight-tool
+list, strict schemas and bypass-field rejection, persisted order items and
+rupee totals, status progression boundaries, late reads, invalid/unknown/other
+users' order IDs, successful and repeated cancellation, the `ACCEPTED` versus
+`PREPARING` cutoff, delivered orders, rejected cancellations leaving the order
+uncancelled, concurrent cancellation, cancelled orders never becoming
+delivered, REST↔MCP tracking and cancellation sharing, personal and evaluation
+tokens, revoked tokens, unauthenticated/foreign-Origin rejection, identity
+isolation and safe service failures. Existing protocol/tool tests were
+updated from six to eight tools; the existing six tools' regressions still
+pass. No lifecycle or cancellation rule is mocked away. Automated checks on
+Node 24.24.0: `npm test` passes 180 unit/API tests (10 new), `npm run
+test:data` passes 27, and `npm run typecheck`, `npm run lint`, `npm run build`
+and `git diff --check` exit 0. `npm audit --omit=dev` exits 1 with the known
+two high entries from the `mysql2` advisory through the Prisma CLI; no upgrade
+or `npm audit fix --force` was run.
+
+**Local runtime verification.** The check used the development `.env` database
+(`ep-dark-leaf-birkh0kn`, separate from the `.env.release` endpoint), the
+development simulation speed `10`, a fresh local development server on
+`127.0.0.1:59031` and one fresh evaluation account (Bengaluru, vegetarian,
+excludes peanut, ₹1000). Raw bearer tokens, preview tokens and confirmation IDs
+were never printed or persisted; the temporary script was deleted and only
+that server was stopped. The check verified `initialize`, `tools/list` with
+exactly eight tools, an eligible restaurant search and menu, adding a dish,
+the persisted cart, a matching preview, an explicitly authorized simulated
+placement, and `track_order` with the actual items, total, status and
+timeline. REST `GET /api/orders/<orderId>` matched MCP on all shared fields.
+An explicitly authorized `cancel_order` cancelled the eligible order with a
+`CANCELLED` timeline event, null `estimatedDeliveryAt` and `canCancel: false`;
+`track_order` then matched the cancelled state, and REST returned the same
+state and timeline. Repeated cancellation through MCP and through REST kept the
+same one `CANCELLED` event; REST order history showed one cancelled order with
+no duplicate event. The cart was empty after placement and stayed empty and
+unchanged after cancellation. The check created one evaluation account and one
+simulated cancelled order in the development database. MCP Inspector, live
+Vercel deployment, human review and Phases 3.7–3.8 remain pending.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
@@ -1453,9 +1711,13 @@ services. Phase 3.3 registers `search_restaurants` and `get_menu` with typed
 schemas. Phase 3.4 registers `add_to_cart` and `view_cart` on the same
 request-scoped server and shared cart service. Phase 3.5 registers
 `preview_order` and `place_order` on the same server and shared checkout
-service; REST and MCP share persisted previews, orders and carts. The
-remaining two mandatory commerce tools still need their MCP registration and
-schema work and are not implemented yet: `track_order` and `cancel_order`.
+service; REST and MCP share persisted previews, orders and carts. Phase 3.6
+registers `track_order` and `cancel_order` on the same server and shared
+order-tracking service, so `tools/list` exposes exactly the eight mandatory
+tools. Remaining work is Phase 3.7 cross-tool error consistency and hardening
+review, Phase 3.8 production deployment verification, Genie chat, confirmation
+UI and the evaluation against the supplied intents. MCP Inspector, live
+deployment verification and human review are pending.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -1641,3 +1903,15 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   interfaces. `npm audit --omit=dev` still reports the known `mysql2` advisory.
   MCP Inspector, live deployment, human review and the remaining two tools
   (`track_order`, `cancel_order`) are pending.
+- 23 Dec 2026 — Freebuff implemented Phase 3.6: registered `track_order` and
+  `cancel_order` on the request-scoped MCP server with strict Zod schemas,
+  reused the existing `runTracking` service and shared `Order` table, added
+  `restaurantId` to the shared tracked-order view, and added 10 SDK-client
+  order tests using the real pure simulator with a controlled clock. All 180
+  unit/API tests, 27 data tests, typecheck, lint, production build and
+  `git diff --check` passed locally. A local runtime check against the
+  development database verified exactly eight tools, an order placed through
+  MCP and tracked through both MCP and REST, cancellation through MCP and REST,
+  repeated cancellation with one `CANCELLED` timeline event and an unchanged
+  empty cart. `npm audit --omit=dev` still reports the known `mysql2` advisory.
+  MCP Inspector, live deployment, human review and Phases 3.7–3.8 are pending.

@@ -41,7 +41,8 @@ export const runTracking: TrackingService = (userId, action) => getPrisma().$tra
     const { change, view } = advance(row, clock.instant, action.type === "cancel");
     if (change) await tx.order.update({ where: { id: row.id, userId }, data: change });
     orders.push({
-      ...view, id: row.id, placedAt: row.placedAt.toISOString(), restaurant: row.restaurant.name,
+      ...view, id: row.id, placedAt: row.placedAt.toISOString(),
+      restaurantId: row.restaurantId, restaurant: row.restaurant.name,
       totalPaise: row.totalPaise, deliveryCity: row.deliveryCity, items: row.items,
       etaMinutes: row.etaMinutes, simulationSpeed: row.simulationSpeed
     });

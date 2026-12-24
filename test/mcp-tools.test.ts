@@ -8,6 +8,8 @@ import { getMenu, searchRestaurants } from "../src/lib/restaurants.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
 import {
   addToCartInputSchema,
+  cancelOrderInputSchema,
+  cancelOrderOutputSchema,
   cartOutputSchema,
   formatRupees,
   getMenuInputSchema,
@@ -17,6 +19,8 @@ import {
   previewOrderInputSchema,
   searchRestaurantsInputSchema,
   searchRestaurantsOutputSchema,
+  trackOrderInputSchema,
+  trackOrderOutputSchema,
   viewCartInputSchema,
   type McpCatalogueServices
 } from "../src/mcp/tools.ts";
@@ -115,20 +119,22 @@ async function puneUser(store: AccountStore) {
   });
 }
 
-test("tools/list exposes exactly the six catalogue, cart and checkout tools with strict schemas", async () => {
+test("tools/list exposes exactly the eight mandatory tools with strict schemas", async () => {
   const { store } = createMemoryStore();
   const token = await issueEvalToken(store);
 
   await withClient(store, token, async client => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name), [
-      "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order"
+      "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order",
+      "track_order", "cancel_order"
     ]);
     for (const tool of tools) {
       assert.ok(tool.description && tool.description.length > 40);
       const readOnly = ["search_restaurants", "get_menu", "view_cart"].includes(tool.name);
       assert.equal(tool.annotations?.readOnlyHint, readOnly, tool.name);
-      assert.equal(tool.annotations?.destructiveHint, tool.name === "place_order", tool.name);
+      const destructive = ["place_order", "cancel_order"].includes(tool.name);
+      assert.equal(tool.annotations?.destructiveHint, destructive, tool.name);
       assert.equal(tool.annotations?.idempotentHint, !["add_to_cart", "preview_order"].includes(tool.name), tool.name);
       assert.equal(tool.annotations?.openWorldHint, false, tool.name);
       assert.ok(tool.outputSchema, "output schema must be declared");
@@ -208,8 +214,39 @@ test("tools/list exposes exactly the six catalogue, cart and checkout tools with
       assert.ok(key in (placeOutput.properties ?? {}), "missing place output property " + key);
     }
 
-    // Only the six tools exist; the remaining two mandatory tools are not registered yet.
-    const unknown = (await client.callTool({ name: "track_order", arguments: {} })) as ToolResult;
+    const track = tools.find(tool => tool.name === "track_order")!;
+    assert.deepEqual(Object.keys(track.inputSchema.properties ?? {}), ["orderId"]);
+    assert.deepEqual(track.inputSchema.required, ["orderId"]);
+    assert.equal(track.inputSchema.additionalProperties, false);
+    assert.equal(track.annotations?.readOnlyHint, false);
+    assert.equal(track.annotations?.destructiveHint, false);
+    assert.equal(track.annotations?.idempotentHint, true);
+    assert.match(track.description ?? "", /not read-only/i);
+    assert.match(track.description ?? "", /persists those status and timeline changes/i);
+    const trackOutput = track.outputSchema as { properties?: Record<string, unknown> };
+    for (const key of [
+      "orderId", "restaurant", "items", "totalRupees", "status", "placedAt", "etaMinutes",
+      "estimatedDeliveryAt", "deliveryCity", "canCancel", "timeline"
+    ]) {
+      assert.ok(key in (trackOutput.properties ?? {}), "missing track output property " + key);
+    }
+
+    const cancel = tools.find(tool => tool.name === "cancel_order")!;
+    assert.deepEqual(Object.keys(cancel.inputSchema.properties ?? {}).sort(), ["confirmed", "orderId"]);
+    assert.deepEqual([...(cancel.inputSchema.required ?? [])].sort(), ["confirmed", "orderId"]);
+    assert.equal(cancel.inputSchema.additionalProperties, false);
+    assert.equal(cancel.annotations?.readOnlyHint, false);
+    assert.equal(cancel.annotations?.destructiveHint, true);
+    assert.equal(cancel.annotations?.idempotentHint, true);
+    assert.match(cancel.description ?? "", /explicitly asks to cancel this specific order/i);
+    assert.match(cancel.description ?? "", /permanent/i);
+    const cancelOutput = cancel.outputSchema as { properties?: Record<string, unknown> };
+    for (const key of ["orderId", "status", "canCancel", "timeline"]) {
+      assert.ok(key in (cancelOutput.properties ?? {}), "missing cancel output property " + key);
+    }
+
+    // Only the eight mandatory tools exist; any other tool name is not found.
+    const unknown = (await client.callTool({ name: "rate_order", arguments: {} })) as ToolResult;
     assert.equal(unknown.isError, true);
     assert.match(textOf(unknown), /not found/i);
   });
@@ -238,6 +275,21 @@ test("tools/list exposes exactly the six catalogue, cart and checkout tools with
   assert.equal(placeOrderInputSchema.safeParse({
     confirmationId: "ord_x", approved: true, idempotencyKey: "abcdefgh", userId: "x"
   }).success, false);
+  const orderId = "01234567-89ab-4cde-8fab-0123456789ab";
+  assert.equal(trackOrderInputSchema.safeParse({ orderId }).success, true);
+  assert.equal(trackOrderInputSchema.safeParse({}).success, false);
+  assert.equal(trackOrderInputSchema.safeParse({ orderId, userId: "x" }).success, false);
+  assert.equal(trackOrderInputSchema.safeParse({ orderId, accountId: "x" }).success, false);
+  assert.equal(trackOrderInputSchema.safeParse({ orderId, status: "DELIVERED" }).success, false);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId, confirmed: true }).success, true);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId }).success, false);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId, confirmed: false }).success, false);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId, confirmed: "true" }).success, false);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId, confirmed: true, userId: "x" }).success, false);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId, confirmed: true, status: "CANCELLED" }).success, false);
+  assert.equal(cancelOrderInputSchema.safeParse({ orderId, confirmed: true, pricePaise: 1 }).success, false);
+  assert.equal(trackOrderOutputSchema.safeParse({}).success, false);
+  assert.equal(cancelOrderOutputSchema.safeParse({}).success, false);
 });
 
 test("search_restaurants returns saved-profile results with exact rupee prices and full counts", async () => {

@@ -68,7 +68,7 @@ export function advance(order: Schedule, now: Date, cancel = false) {
 }
 
 export type TrackedOrder = ReturnType<typeof advance>["view"] & {
-  id: string; restaurant: string; totalPaise: number; deliveryCity: string;
+  id: string; restaurantId: string; restaurant: string; totalPaise: number; deliveryCity: string;
   placedAt: string; etaMinutes: number; simulationSpeed: number;
   items: { dishId: string; dishName: string; unitPricePaise: number; quantity: number }[];
 };

@@ -15,6 +15,7 @@ import {
   type Receipt
 } from "../src/commerce/checkout.ts";
 import type { MenuItem, Restaurant } from "../src/commerce/catalogue.ts";
+import { advance, type Status, type TrackedOrder, type TrackingService } from "../src/commerce/orders.ts";
 import type { Preferences } from "../src/commerce/preferences.ts";
 import {
   findMenu,
@@ -101,10 +102,11 @@ export function catalogueServices(
     async getMenu(profile: Preferences, restaurantId: unknown): Promise<RestaurantMenuOutcome> {
       return findMenu(catalogue, profile, restaurantId);
     },
-    // Protocol and auth tests never call cart or checkout tools. Cart and
-    // checkout tests inject real in-memory services through servicesFor.
+    // Protocol and auth tests never call cart, checkout or order tools. Cart,
+    // checkout and order tests inject real in-memory services through servicesFor.
     cart: cart ?? (async () => { throw new Error("Cart service is not configured for this test"); }),
-    checkout: async () => { throw new Error("Checkout service is not configured for this test"); }
+    checkout: async () => { throw new Error("Checkout service is not configured for this test"); },
+    tracking: async () => { throw new Error("Tracking service is not configured for this test"); }
   };
 }
 
@@ -116,7 +118,13 @@ export type MemoryOrder = {
   totalPaise: number;
   etaMinutes: number;
   placedAt: string;
-  status: string;
+  status: Status;
+  simulationSpeed: number;
+  acceptedAt: Date | null;
+  preparingAt: Date | null;
+  outForDeliveryAt: Date | null;
+  deliveredAt: Date | null;
+  cancelledAt: Date | null;
   deliveryCity: string;
   deliveryAddress: string;
   items: { dishId: string; dishName: string; unitPricePaise: number; quantity: number }[];
@@ -152,6 +160,7 @@ type MemoryContext = MemoryState & {
   users: Map<string, Identity & { email?: string; passwordHash?: string }>;
   cart: CartService;
   checkout: CheckoutService;
+  tracking: TrackingService;
 };
 
 const storeContexts = new WeakMap<AccountStore, MemoryContext>();
@@ -318,6 +327,12 @@ function createMemoryCheckout(
       etaMinutes: summary.etaMinutes,
       placedAt: now.toISOString(),
       status: "PLACED",
+      simulationSpeed: 1,
+      acceptedAt: null,
+      preparingAt: null,
+      outForDeliveryAt: null,
+      deliveredAt: null,
+      cancelledAt: null,
       deliveryCity: summary.deliveryCity,
       deliveryAddress: summary.deliveryAddress,
       items: lines
@@ -328,12 +343,72 @@ function createMemoryCheckout(
   };
 }
 
+// Runs the real pure simulator over the shared in-memory orders and controlled
+// clock. Each call is synchronous, so it is atomic in the single thread like
+// the owner-filtered row-locked Prisma transaction.
+function createMemoryTracking(state: MemoryState, catalogue = toolCatalogue): TrackingService {
+  const { orders, clock } = state;
+  const pageSize = 10;
+
+  function view(order: MemoryOrder, cancel: boolean): TrackedOrder {
+    const result = advance({
+      placedAt: new Date(order.placedAt),
+      etaMinutes: order.etaMinutes,
+      simulationSpeed: order.simulationSpeed,
+      status: order.status,
+      acceptedAt: order.acceptedAt,
+      preparingAt: order.preparingAt,
+      outForDeliveryAt: order.outForDeliveryAt,
+      deliveredAt: order.deliveredAt,
+      cancelledAt: order.cancelledAt
+    }, new Date(clock.now), cancel);
+    if (result.change) Object.assign(order, result.change);
+    const restaurant = catalogue.restaurants.get(order.restaurantId);
+    return {
+      ...result.view,
+      id: order.id,
+      restaurantId: order.restaurantId,
+      restaurant: restaurant?.name ?? "",
+      totalPaise: order.totalPaise,
+      deliveryCity: order.deliveryCity,
+      placedAt: order.placedAt,
+      etaMinutes: order.etaMinutes,
+      simulationSpeed: order.simulationSpeed,
+      items: order.items.map(item => ({ ...item }))
+    };
+  }
+
+  return async (owner, action) => {
+    if (action.type === "history") {
+      const owned = orders
+        .filter(order => order.userId === owner)
+        .sort((a, b) => b.placedAt.localeCompare(a.placedAt) || b.id.localeCompare(a.id));
+      let start = 0;
+      if (action.before !== undefined) {
+        const index = owned.findIndex(order => order.id === action.before);
+        if (index < 0) return null;
+        start = index + 1;
+      }
+      const page = owned.slice(start, start + pageSize);
+      const next = start + pageSize < owned.length ? page[pageSize - 1].id : null;
+      return { orders: page.map(order => view(order, false)), next };
+    }
+    const order = orders.find(item => item.id === action.id && item.userId === owner);
+    if (!order) return null;
+    return { order: view(order, action.type === "cancel") };
+  };
+}
+
 export function cartForStore(store: AccountStore): CartService {
   return contextFor(store).cart;
 }
 
 export function checkoutForStore(store: AccountStore): CheckoutService {
   return contextFor(store).checkout;
+}
+
+export function trackingForStore(store: AccountStore): TrackingService {
+  return contextFor(store).tracking;
 }
 
 export function clockForStore(store: AccountStore): { now: Date } {
@@ -349,7 +424,7 @@ export function servicesFor(
   catalogue: McpCatalogueServices = catalogueServices()
 ): McpServices {
   const context = contextFor(store);
-  return { ...catalogue, cart: context.cart, checkout: context.checkout };
+  return { ...catalogue, cart: context.cart, checkout: context.checkout, tracking: context.tracking };
 }
 
 export function createMemoryStore() {
@@ -420,7 +495,8 @@ export function createMemoryStore() {
   };
   const cart = createMemoryCart(users, state.drafts);
   const checkout = createMemoryCheckout(state, users);
-  storeContexts.set(store, { ...state, users, cart, checkout });
+  const tracking = createMemoryTracking(state);
+  storeContexts.set(store, { ...state, users, cart, checkout, tracking });
   return { store, users, sessions, clock: state.clock };
 }
 
