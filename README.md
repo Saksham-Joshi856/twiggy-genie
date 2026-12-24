@@ -56,6 +56,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm run test:data` | Check the rules and injected search handler against the official v1 files offline |
 | `npm run demo` | Run the synthetic cart example |
 | `npm run mcp:smoke` | Verify the MCP endpoint with the official SDK (non-ordering by default; `-- --full-lifecycle` opts in to simulated order mutations) |
+| `npm run llm:smoke` | Run synthetic live checks for the configured LLM provider: connectivity, basic reply, native tool calling, JSON arguments, multi-turn, tool-result continuation and streaming |
 | `npm run demo:data` | Run the Bengaluru search in the terminal |
 | `npm run db:release` | Preview the separate production endpoint and database without connecting |
 | `npm run db:seed:demo` | Preview the target for the two public test logins without any writes |
@@ -70,7 +71,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 Search needs the pooled connection. The connectivity check needs both
 Neon connections. Use a local `.env` at the repository root.
 If you already have one, keep it. The tracked `.env.example` lists the keys
-with empty values. Leave the LLM settings empty for this phase.
+with empty values. LLM settings are server-side only and are read lazily by the Genie provider; commerce and MCP endpoints keep working without them.
 
 | Server variable | Use |
 | --- | --- |
@@ -766,7 +767,16 @@ does not run an AI agent, change a cart or place an order.
   menu retrieval. MCP Inspector interactive verification, an external AI
   client connection, live full-lifecycle execution and Genie chat remain
   pending. See [Live MCP deployment and smoke verification (Phase 3.8)](#live-mcp-deployment-and-smoke-verification-phase-38).
-- Pending — Genie chat, confirmation UI, evaluation against the supplied
+- LLM provider foundation (Phase 4.1, live-verified connectivity and tool
+  calling) — OpenRouter with free model `nvidia/nemotron-3.5-super-vl:free`,
+  lazy server-side configuration (`LLM_PROVIDER`, `LLM_BASE_URL`,
+  `LLM_API_KEY`, `LLM_MODEL`), neutral message/tool types, MCP-to-function
+  tool conversion, OpenAI-compatible request construction, safe errors,
+  timeout/cancellation and SSE streaming in `src/llm/`. Live
+  `npm run llm:smoke` passed all checks A–G with a synthetic tool. No Genie
+  chat, commerce execution or new dependency was added. See
+  [LLM provider configuration and connectivity (Phase 4.1)](#llm-provider-configuration-and-connectivity-phase-41).
+- Pending — Phase 4.2 Genie chat, confirmation UI, evaluation against the supplied
   intents, live full-lifecycle smoke authorization, MCP Inspector interactive
   verification and an external AI client connection.
 
@@ -2112,6 +2122,88 @@ dependency chain. `npm audit fix --force` was not run; it would install a
 breaking `prisma@8.0.1`. The application runtime uses Neon PostgreSQL, not
 `mysql2`. The advisory remains unresolved.
 
+### LLM provider configuration and connectivity (Phase 4.1)
+
+Phase 4.1 adds a server-side LLM provider foundation for the future Genie
+chat. It does not add a chat API, chat UI, commerce tool execution, order
+orchestration, conversation storage or new MCP tools.
+
+- **Provider and model.** OpenRouter with its OpenAI-compatible chat
+  completions API (`https://openrouter.ai/api/v1`). The selected free model is
+  `nvidia/nemotron-3.5-super-vl:free` (1,000,000-token catalogue context; the
+  live `/api/v1/models` list showed `tools` and JSON output support, and
+  streaming was verified live).
+- **Why this model.** The account key is on the free tier: live
+  `GET /api/v1/key` returned HTTP 200, `is_free_tier: true` and usage 0. The
+  Free Models Router (`openrouter/free`) was inconsistent: a basic reply and
+  a tool-result continuation returned `content: null`. The tested free model
+  `recursive/flint-v1.1:free` passed basic and tool checks but failed the
+  smoke multi-turn and streaming checks because reasoning tokens consumed the
+  small token budget and returned null text. Two other tested free models
+  (`z-ai/glm-5.3:free`, `google/gemma-4-31b-it:free`) returned HTTP 429 at
+  test time. `nvidia/nemotron-3.5-super-vl:free` then passed every smoke check
+  A–G. No paid model, credit purchase or billing change was used.
+- **Free-tier limits (OpenRouter documentation, 24 Dec 2026).** With fewer
+  than 10 credits purchased all time: 20 requests per minute and 50 requests
+  per day across free models, reset each UTC day. Failed attempts count
+  toward the daily cap. At least 10 credits purchased raises the daily cap to
+  1,000; the per-minute cap stays 20. Free-model availability can change. A
+  429 is reported safely and is not retried automatically.
+- **Environment variables (server-side only).** `LLM_PROVIDER`
+  (`openrouter`), `LLM_BASE_URL` (`https://openrouter.ai/api/v1`; defaulted
+  for openrouter when empty), `LLM_API_KEY` (local `.env` only) and
+  `LLM_MODEL` (`nvidia/nemotron-3.5-super-vl:free`). Never use the
+  `NEXT_PUBLIC_` prefix for LLM settings. Configuration is validated lazily
+  when an LLM call runs; the MCP, search, cart and order endpoints do not
+  require an LLM key.
+- **Setup.** Put the four values in the local `.env` (ignored by Git). Keep
+  the key private. Run `npm run llm:smoke` to check live connectivity.
+- **Architecture.** `src/llm/config.ts` validates settings;
+  `src/llm/errors.ts` defines safe error codes; `src/llm/provider.ts` holds
+  neutral message and tool types, MCP JSON Schema tool conversion,
+  OpenAI-compatible request construction, non-streaming and SSE streaming
+  calls, timeout/AbortSignal handling, response parsing and safe errors. It
+  uses native `fetch`, existing Zod and no new dependency.
+- **Message and tool compatibility.** Supports system, user, assistant (with
+  tool calls) and tool-result messages. Assistant tool-call arguments
+  serialize back to JSON strings, and tool results keep their `tool_call_id`.
+  All eight real MCP input schemas convert to OpenAI function tools with name,
+  description and JSON Schema parameters unchanged (checked offline with
+  `z.toJSONSchema`).
+- **Live verification (24 Dec 2026, `npm run llm:smoke`, exit 0).** Uses only
+  the synthetic tool `lookup_demo_delivery` and synthetic text. No MCP
+  commerce call, bearer token, preview ID, private profile data or database
+  credential was sent to the provider. A: connected; response model
+  `nvidia/nemotron-3.5-super-vl:free`. B: non-empty basic reply. C: native
+  tool call with the expected name and non-empty identifier. D: arguments
+  parsed as valid JSON with `kitchenId: "K-101"` and `minutes: 25`. F:
+  tool-result continuation returned a final assistant reply. E: multi-turn
+  conversation retained synthetic code `TIGER-42`. G: streaming returned text
+  deltas and a final completion.
+- **Error handling.** Safe codes cover missing/invalid configuration,
+  unsupported provider, HTTP 401/403/402/429, unsupported model (404 or 400
+  model error), provider 5xx, network failure, timeout, cancellation
+  (`AbortSignal`), malformed JSON/response, invalid tool-call JSON and empty
+  streams. Messages never include the API key, request body or raw provider
+  text. There are no automatic retries and no paid model fallback.
+- **Security boundary for future Genie work.** The LLM is never an
+  authorization or commerce authority. Future chat must still enforce saved
+  diet and allergen rules, temporary budget and ETA constraints, explicit
+  application-controlled approval, preview ownership and cart-version
+  binding, two approvals above INR 2,000, explicit cancellation confirmation,
+  untrusted tool-result handling and server-side token protection. None of
+  that ordering orchestration is implemented in Phase 4.1.
+- **Phase 4.2 handover.** Build the request-scoped Genie chat route on
+  `chatCompletion`/`streamChatCompletion` and lazy `resolveLlmConfig`. Convert
+  the eight MCP `tools/list` definitions with `mcpToolToOpenAiTool`. Pass only
+  the verified owner credential to the request-scoped MCP client, never to
+  the LLM. Treat tool output as untrusted, keep the approval gate in code, cap
+  tool steps and message sizes, and map tool error codes safely. No chat
+  persistence or UI exists yet.
+- **Offline tests.** `test/llm-provider.test.ts` and
+  `test/llm-smoke.test.ts` use mocked provider responses; `npm test` never
+  calls the live provider.
+
 ### Current status and remaining tools
 
 Phase 3.1 completes the stateless Streamable HTTP foundation and Bearer auth.
@@ -2127,10 +2219,12 @@ tools. Phase 3.7 audits and hardens the eight-tool flow with cross-tool
 tests, a 64 KiB request body cap, a 100-element tool-input cap and documented
 security/consent/constraint limits. Phase 3.8 verifies the deployed revision
 with non-ordering live smoke checks and adds reusable local/live verification
-commands. Remaining work is Genie chat, confirmation UI and the evaluation
-against the supplied intents, plus manual live full-lifecycle execution, MCP
-Inspector interactive verification and external client testing. Human review
-is pending.
+commands. Phase 4.1 adds the lazy, server-side LLM provider foundation and a
+live synthetic connectivity/tool-calling smoke check for OpenRouter's free
+`nvidia/nemotron-3.5-super-vl:free` model. Remaining work is Genie chat
+(Phase 4.2), confirmation UI and the evaluation against the supplied intents,
+plus manual live full-lifecycle execution, MCP Inspector interactive
+verification and external client testing. Human review is pending.
 
 The two demo accounts require an explicit seed on each target database.
 See [the design](ARCHITECTURE.md) for assumptions.
@@ -2351,3 +2445,15 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   --omit=dev` still exits 1 with the known advisory. Full lifecycle against
   the live database, interactive Inspector verification, an external AI
   client connection, human review and Genie chat remain pending.
+- 24 Dec 2026 — Freebuff implemented Phase 4.1: added the lazy server-side
+  OpenRouter LLM provider foundation (`src/llm/config.ts`,
+  `src/llm/errors.ts`, `src/llm/provider.ts`), the synthetic live
+  connectivity/tool-calling script `scripts/llm-smoke.ts` and
+  `npm run llm:smoke`, 17 offline provider/script tests, and updated
+  `.env.example`, README, architecture and AI log. `nvidia/nemotron-3.5-super-vl:free`
+  passed live connectivity, basic reply, native tool calling, valid JSON
+  arguments, multi-turn recall, tool-result continuation and streaming. All
+  219 unit/API tests, 27 data tests, typecheck, lint, production build and
+  `git diff --check` passed locally; `npm audit --omit=dev` still exits 1 with
+  the known advisory. No Genie chat, commerce execution, commit or deploy was
+  performed; human review and Phase 4.2 remain pending.

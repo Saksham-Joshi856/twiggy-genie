@@ -810,11 +810,78 @@ Vercel/platform controls and abuse monitoring remain a manual operational
 check. The known `GHSA-f763-mv98-7rv9` `mysql2` advisory through the Prisma CLI
 remains unresolved; no breaking upgrade or `npm audit fix --force` was done.
 
+## LLM provider foundation (Phase 4.1)
+
+Phase 4.1 adds the server-side provider layer only; Genie chat, chat UI,
+commerce tool execution and order orchestration remain unimplemented.
+
+- **Provider.** OpenRouter's OpenAI-compatible `POST /chat/completions` API at
+  `https://openrouter.ai/api/v1`, with free model
+  `nvidia/nemotron-3.5-super-vl:free`. The key is free-tier and the live smoke
+  passed connectivity, basic reply, native tool calling, valid JSON
+  arguments, multi-turn recall, tool-result continuation and SSE streaming.
+- **Configuration.** `src/llm/config.ts` reads `LLM_PROVIDER`,
+  `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` lazily only when an LLM call
+  runs. Values are server-side only; no `NEXT_PUBLIC_` variable is used.
+  Commerce and MCP endpoints remain independent of an LLM key. The base URL
+  must be HTTPS (HTTP only for localhost) with no embedded credentials, query
+  or fragment; the model must be a plain model ID.
+- **Module boundaries.** `src/llm/errors.ts` holds `LlmError` with safe codes
+  and messages. `src/llm/provider.ts` holds neutral `LlmMessage` types
+  (system, user, assistant with optional tool calls, tool result with
+  `tool_callId`), `LlmToolCall` (`id`, `name`, parsed object `arguments`),
+  `McpToolDefinition` to OpenAI function tool conversion, request
+  construction, `parseChatCompletion`, non-streaming `chatCompletion` and
+  SSE `streamChatCompletion`. It uses native `fetch` and existing Zod; no
+  new dependency was added.
+- **Tool compatibility.** MCP tool definitions use their public name,
+  description and JSON Schema `inputSchema`. All eight MCP input schemas
+  convert unchanged into OpenAI function parameters. Assistant tool calls are
+  serialized back to JSON strings for continuation turns; tool results use
+  the matching `tool_call_id`. Invalid or non-object tool-call JSON is
+  rejected with `INVALID_TOOL_ARGUMENTS` before any commerce code can use it.
+- **Errors and limits.** No automatic retries and no paid-model fallback.
+  HTTP 401, 403, 402, 429, 5xx, unsupported model, malformed responses,
+  network errors, timeouts and AbortSignal cancellation map to safe
+  `LlmError` codes. Error messages exclude the API key, request content and
+  raw provider text. Default request timeout is 30 seconds (1 to 120,000 ms).
+  The live smoke script uses 60 seconds per request and synthetic data only.
+- **Security boundary.** The LLM is not an authorization or commerce
+  authority. Future Genie work must enforce saved diet and allergen
+  restrictions, temporary budget and ETA constraints, explicit
+  application-controlled approval, preview ownership and cart-version
+  binding, two approvals above INR 2,000, explicit cancellation confirmation,
+  untrusted tool-result handling and server-side token protection.
+- **Free-tier limits.** OpenRouter documents 20 requests per minute and 50
+  requests per day across free models when fewer than 10 credits were
+  purchased all time (1,000 per day after 10 credits); failed requests count
+  toward the daily cap. Model availability can change.
+
+### Phase 4.2 handover: Genie chat orchestration (not implemented)
+
+- **Request flow.** Resolve configuration lazily inside the Genie request.
+  Build one request-scoped MCP client for the verified user credential, read
+  `tools/list`, convert the eight tool definitions with
+  `mcpToolToOpenAiTool`, and use `chatCompletion` or `streamChatCompletion`.
+  Close the MCP client and transport in `finally`. Never put bearer tokens,
+  preview IDs, private profile data or database credentials in model messages
+  or client-visible events.
+- **Tool loop.** Cap tool steps and message length. Map MCP `Error [CODE]:`
+  text to stable branches, treat all tool text and catalogue prose as
+  untrusted, and never let the model choose a user identity, price, approval
+  or cancellation decision. Stream text and safe tool-call summaries to the
+  UI; persist conversation state only in a later approved step.
+- **Approval and confirmation.** Keep the application approval gate in code
+  bound to the authenticated session, preview ID and cart version. Totals at
+  or below ₹2,000 need one approval; totals strictly above ₹2,000 need a
+  distinct second approval. Cancellation requires explicit intent in the UI.
+  Pass temporary user constraints to `add_to_cart`, not only to search.
+
 ## Phase 4 handover: Genie chat (not implemented)
 
-This is the recommended design for the next phase; no Genie chat, LLM
-provider, streaming endpoint, confirmation UI or OAuth was implemented in
-Phase 3.8.
+This is the recommended design for the next phase; no Genie chat, streaming
+endpoint, confirmation UI or OAuth was implemented in Phase 3.8. Phase 4.1
+adds only the LLM provider foundation described above.
 
 - **Tool contracts.** Keep the eight public MCP tool names and strict Zod
   schemas unchanged: `search_restaurants`, `get_menu`, `add_to_cart`,

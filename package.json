@@ -26,6 +26,7 @@
     "test": "node --test \"test/*.test.ts\"",
     "demo": "node examples/lunch.ts",
     "mcp:smoke": "node scripts/mcp-smoke.ts",
+    "llm:smoke": "node scripts/llm-smoke.ts",
     "test:data": "node --test \"checks/*.test.ts\"",
     "demo:data": "node examples/catalogue.ts"
   },

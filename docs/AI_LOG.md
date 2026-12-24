@@ -1025,6 +1025,71 @@ dependency change or breaking upgrade was made. Human review is not claimed.
 
 Proposed commit — `Add MCP smoke verification and document live deployment`
 
+## 24 Dec 2026 · Phase 4.1 · LLM provider configuration and connectivity
+
+Freebuff implemented Phase 4.1. Phase 3.8 was committed as `8c963c6`
+(`Add MCP smoke verification and document live deployment`) and the working
+tree was clean before work started. Baseline `npm test` passed 202 unit/API
+tests, `npm run test:data` passed 27, and `npm run typecheck` and
+`npm run lint` exited 0. No Genie chat, chat API or UI, commerce tool
+execution, order orchestration, conversation persistence, migration, paid
+subscription or new dependency was added. No commit, push or deploy was made.
+
+| File | Purpose |
+| --- | --- |
+| `src/llm/errors.ts` | Add `LlmError` with safe error codes and messages that exclude the API key, request content and raw provider text |
+| `src/llm/config.ts` | Add lazy server-side OpenRouter configuration for `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`, with HTTPS/local validation and no import-time requirement |
+| `src/llm/provider.ts` | Add neutral messages and tool-call types, MCP JSON Schema to OpenAI function tool conversion, OpenAI-compatible request construction, response parsing, safe HTTP/network/timeout/cancellation errors, non-streaming `chatCompletion` and SSE `streamChatCompletion` |
+| `scripts/llm-smoke.ts` | Add `npm run llm:smoke`: synthetic live checks A connectivity, B basic reply, C native tool calling, D valid JSON arguments, F tool-result continuation, E multi-turn recall and G streaming, reporting model IDs and exiting nonzero on failure without printing credentials |
+| `test/llm-provider.test.ts` | Add 12 offline mocked-provider tests for config, missing config, conversion of all eight real MCP tool schemas, messages, request construction, parsing, malformed arguments, HTTP/network/timeout/cancellation errors, streaming and credential protection |
+| `test/llm-smoke.test.ts` | Add 5 offline mocked tests for argument/config failures, the full A–G pass, credential-free logs, failure exits and safe provider errors |
+| `package.json` | Add `llm:smoke` script (`node scripts/llm-smoke.ts`) |
+| `.env.example` | Document the four server-side LLM variables and a free example model with no secret values |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document the provider, model selection, free-tier limits, setup, architecture, live verification, security boundary, error handling and Phase 4.2 handover |
+
+Provider and model selection: the existing local `.env` had `LLM_PROVIDER=openrouter`,
+`LLM_BASE_URL=https://openrouter.ai/api/v1` and an `LLM_API_KEY`, but no
+`LLM_MODEL` line. The local `.env` (ignored by Git) was updated to add
+`LLM_MODEL=nvidia/nemotron-3.5-super-vl:free`; the existing database settings
+and API key were not changed or printed. Live `GET /api/v1/key` returned HTTP
+200 with `is_free_tier: true` and usage 0. Live `GET /api/v1/models` listed 15
+free IDs or aliases with `tools` support. `openrouter/free` was tested first
+and was inconsistent: basic chat and tool-result continuation returned
+`content: null`. Specific models were then tested with the synthetic
+`lookup_demo_delivery` tool: `z-ai/glm-5.3:free` and
+`google/gemma-4-31b-it:free` returned HTTP 429; `recursive/flint-v1.1:free`
+passed basic and tool probes but failed the live smoke multi-turn and
+streaming checks because its reasoning consumed small token budgets and
+returned null text; `nvidia/nemotron-3.5-super-vl:free` passed every smoke
+check A–G. The selected model was not chosen from a paid list and no billing
+or credits were changed. OpenRouter documents 20 requests per minute and 50
+requests per day across free models under 10 all-time credits (1,000 per day
+at 10 or more credits), with failed attempts counted.
+
+Live verification on 24 Dec 2026: `npm run llm:smoke` exited 0 with configured
+and response model `nvidia/nemotron-3.5-super-vl:free`. PASS A connectivity;
+PASS B non-empty basic reply; PASS C native tool call with the expected tool
+name and non-empty identifier; PASS D arguments parsed as valid JSON with
+`kitchenId: "K-101"` and `minutes: 25`; PASS F tool-result continuation
+returned a final assistant reply; PASS E multi-turn conversation retained
+synthetic code `TIGER-42`; PASS G streaming returned text deltas and a final
+completion. Only synthetic data and the harmless synthetic tool were sent.
+No bearer token, preview ID, private profile data or database credential was
+sent to the provider. Probe scripts in the system temp folder were deleted.
+
+Automated checks on Node 24.24.0: `npm test` passed 219 unit/API tests (17
+new; baseline 202), `npm run test:data` passed 27, and `npm run typecheck`,
+`npm run lint`, `npm run build` and `git diff --check` exited 0. `npm audit
+--omit=dev` exited 1 with the known two high `GHSA-f763-mv98-7rv9` `mysql2`
+entries through the Prisma CLI; no dependency change or breaking upgrade was
+made. `git status --short` shows only the intended Phase 4.1 files. Live LLM
+connectivity, native tool calling, multi-turn, continuation and streaming
+were verified with the synthetic smoke check; no Genie chat or real MCP tool
+execution through the LLM was implemented or claimed. Human review is not
+claimed.
+
+Proposed commit — `Add OpenRouter LLM provider foundation and smoke check`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the
