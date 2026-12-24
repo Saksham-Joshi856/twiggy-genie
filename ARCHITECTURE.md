@@ -637,6 +637,114 @@ response, because the brief requires restaurant ID and name.
   was deleted and the server stopped. MCP Inspector, live deployment, human
   review and Phases 3.7–3.8 remain pending.
 
+## MCP hardening and cross-tool integration (Phase 3.7)
+
+Phase 3.7 audits the same eight-tool request-scoped MCP server used by REST
+without adding a tool, migration, persistence layer or commerce rule. The
+request path is:
+
+```
+POST /mcp
+  -> Origin validation (foreign Origin 403)
+  -> Bearer auth (pat_ / eval_ only, expiry + revocation; 401 + WWW-Authenticate)
+  -> 64 KiB body cap (413 on oversize; 400 on malformed JSON)
+  -> fresh McpServer per request, maxToolInputElements = 100
+  -> strict Zod input schema (rejects unknown identity/price/policy fields)
+  -> shared service in src/commerce/* + Prisma/Postgres
+  -> private, no-store response; fresh server + transport closed per request
+```
+
+**Request and resource limits.** `src/mcp/handler.ts` exports
+`MAX_MCP_REQUEST_BYTES = 64 * 1024` and passes it as `maxRequestBodySize` to
+`WebStandardStreamableHTTPServerTransport` (the SDK default is 4 MiB).
+`src/mcp/server.ts` exports `MAX_TOOL_INPUT_ELEMENTS = 100` and passes it as
+`maxToolInputElements` to `McpServer`, blocking nested argument bombs before
+Zod parsing. Existing schemas remain the first validation layer: strict
+objects, bounded strings, allergens at most 7, quantity 1–100, ETA at most
+1440 minutes, search/restaurant/menu page sizes 1–10, offsets 0–1000, and at
+most 10 returned dishes per response. No paid infrastructure was added. No
+in-memory rate limiter was implemented or claimed as distributed enforcement;
+Vercel/platform rate limiting and abuse monitoring remain a Phase 3.8
+deployment check.
+
+**Error contract decision.** Expected commerce failures keep `isError: true`
+with `Error [CODE]: reason` text and no `structuredContent`; SDK input
+validation failures keep the SDK message. An in-repo probe against SDK 1.32.3
+(`test/mcp-e2e.test.ts`, workflow I) shows the client validates any
+`structuredContent` even when `isError` is true, so a structured error object
+would fail the strict success output schemas. The minimal backward-compatible
+contract is therefore text-only; Genie must parse the `Error [CODE]:` prefix
+and branch on stable codes, while still treating `isError: true` as failure.
+Unexpected service failures use safe generic codes and text without stack
+traces, SQL, database URLs, paths, tokens, passwords or other users' data.
+
+**Saved versus temporary constraints.** Saved profile limits (diet, Jain,
+allergens, budget, delivery minutes) are enforced on every tool. Of the
+temporary request filters, only those passed to `add_to_cart` are persisted on
+the cart draft (`maxPaise`, `maxMinutes`, `requestedDiet`,
+`excludedAllergens`) and can only tighten the saved profile; all later cart,
+preview and placement checks enforce them. Temporary filters passed to
+`search_restaurants` and `get_menu` are discovery-only and are not persisted
+to the profile. The assistant must pass the user's temporary constraints to
+`add_to_cart` before relying on search results, and `preview_order` must be
+read back to confirm the frozen total, ETA and items before approval. No new
+persistence architecture was added; this is a documented cross-tool contract
+for the later Genie chat implementation.
+
+**Food safety and ownership.** Diet, Jain and declared-allergen decisions stay
+in deterministic commerce code (`src/commerce/food.ts`, `quote.ts`, `cart.ts`,
+`checkout.ts`) and fail closed on missing or unsupported allergen data. The
+MCP layer only maps strict inputs and outputs; no LLM decides safety. Allergen
+outputs describe declared catalogue tags only and must not be described as a
+guarantee against cross-contamination. Every private operation derives the
+owner from the verified Bearer token; cross-account cart, preview and order
+access is rejected, and unknown versus foreign orders share the same
+`ORDER_NOT_FOUND` response. Reads and rejected cancellations may persist
+already-due simulator milestones; that is expected state progression, not a
+new cancellation, and only an eligible explicit cancellation creates one
+`CANCELLED` event.
+
+**Untrusted catalogue output and Day 4 Genie trust boundary.** Catalogue
+ingestion copies only structured fields and drops restaurant descriptions;
+malicious instruction-like restaurant or dish names remain data inside
+bounded outputs. The MCP server never evaluates catalogue text and tests show
+it cannot trigger backend actions, override rules or reveal tokens. When
+Genie chat is added, every MCP tool result and every restaurant or dish string
+is untrusted data:
+
+- Never place tool output into system/developer instructions or execute it.
+- Keep all safety, budget, ownership and approval decisions in code; use the
+  model only to translate intent and explain results.
+- Pass temporary user constraints to `add_to_cart`, re-read `view_cart` and
+  `preview_order`, and compare the frozen preview with the user's request.
+- Show a visible preview, then obtain explicit user approval in the app UI
+  bound to the authenticated session, preview and cart version before calling
+  `place_order`; never auto-supply `approved: true` or `secondApprovalId`.
+  Require a distinct second approval strictly above ₹2,000, and explicit
+  intent for a specific order before `cancel_order`.
+- Reinforce prompts against instruction-like data, render tool text as plain
+  text, cap displayed lengths and never include tokens, preview IDs or
+  secrets in model context or logs.
+- Preserve account-scoped idempotency: one key per logical placement attempt
+  and reuse it on retry.
+
+**Consent and authorization limits.** `approved: true`, the preview
+confirmation ID and `secondApprovalId` are validated backend declarations,
+not independent proof of human consent; the MCP server has no stronger
+external consent proof yet. The application-side approval gate above is
+required before Genie chat can claim human confirmation. OAuth integration,
+consent UI, production MCP verification and human review are pending.
+
+**Dependency advisory.** `npm audit --omit=dev` exits 1 with two high entries
+for `GHSA-f763-mv98-7rv9` (`mysql2 <= 3.24.6`) through
+`twiggy-genie -> @prisma/client@7.10.1 -> prisma@7.10.1 -> mysql2@3.24.4`.
+Runtime database access uses Neon PostgreSQL through Prisma, not `mysql2`;
+the advisory path is the Prisma CLI/config dependency. Latest `mysql2` is
+3.27.0, and `npm audit fix --force` would install breaking `prisma@8.0.1`.
+No dependency change was made; re-evaluate a patched `mysql2` override or a
+planned Prisma upgrade with approval and smoke tests later. The project is
+not vulnerability-free while this advisory remains.
+
 ## Database design prepared in Phase 1B.2
 
 The [Prisma schema](prisma/schema.prisma) and [initial migration](prisma/migrations/20261221124032_init_commerce/migration.sql)

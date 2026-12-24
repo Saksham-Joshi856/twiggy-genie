@@ -884,6 +884,104 @@ production deployment verification remain pending.
 
 Proposed commit — `Add track_order and cancel_order MCP tools`
 
+## 24 Dec 2026 · Phase 3.7 · MCP guardrails and cross-tool integration
+
+Freebuff implemented Phase 3.7. Phase 3.6 was already committed as `cfcb3e0`
+(`Add order tracking and cancellation to MCP`) with a clean working tree before
+work started. Baseline `npm test` passed 180 unit/API tests, `npm run
+test:data` passed 27, and `npm run typecheck` and `npm run lint` exited 0.
+All eight mandatory tools remain registered; no tool, schema, commerce rule,
+migration, Genie chat, confirmation UI, OAuth or real payment was added.
+
+| File | Purpose |
+| --- | --- |
+| `test/mcp-e2e.test.ts` | Add 11 SDK-client cross-tool tests: A ordering lifecycle, B cancellation, C food-safety bypasses and profile edits, D budget/ETA boundaries and saved versus temporary limits, E approval/replay/concurrency, F cross-account isolation, G malicious catalogue text, G2 ingestion drops descriptions, H shared REST/MCP state, I error contract and SDK structured-error probe, J request limits |
+| `src/mcp/handler.ts` | Add exported `MAX_MCP_REQUEST_BYTES = 64 * 1024` and pass `maxRequestBodySize` to the Streamable HTTP transport |
+| `src/mcp/server.ts` | Add exported `MAX_TOOL_INPUT_ELEMENTS = 100` and pass `maxToolInputElements` to `McpServer` |
+| `test/mcp-fixture.ts` | Pass the injected catalogue to in-memory cart and tracking stores so untrusted-catalogue tests use one catalogue everywhere |
+| `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md` | Document the Phase 3.7 audit, fixes, verified protections, error contract, temporary constraint limits, consent limitation, prompt-injection trust boundary, dependency advisory, coverage table and validation evidence |
+
+Audit findings: existing commerce code already enforced the mandatory
+food-safety, budget/ETA, checkout, ownership and tracking rules; no mandatory
+functional or security gap in commerce code required a change. Two resource
+limits were added: the MCP HTTP handler now caps request bodies at 64 KiB
+(413 on oversize, below the SDK default), and each request-scoped `McpServer`
+caps tool input at 100 elements before Zod parsing. Existing Zod bounds
+already limited strings, allergens (max 7), quantity (1–100), ETA (max 1440),
+pagination (limit 1–10, offset 0–1000) and returned dishes (max 10 per
+response). No in-memory rate limiter was added or claimed as distributed.
+
+Error contract: expected commerce failures stay `isError: true` with
+`Error [CODE]: reason` text and no `structuredContent`. An actual SDK 1.32.3
+probe test showed the client validates any `structuredContent` even when
+`isError` is true, so a structured error payload is not backward compatible
+with the strict success output schemas; the text-only format was preserved
+and Genie must interpret the code prefix. Unexpected errors use safe generic
+codes/text with no stack traces, SQL, database strings, paths, tokens,
+passwords or other users' data.
+
+Temporary budget/ETA investigation: saved profile limits are always enforced.
+Temporary limits passed to `add_to_cart` persist on the cart draft
+(`maxPaise`, `maxMinutes`, `requestedDiet`, `excludedAllergens`) and can only
+tighten, so later cart, preview and placement checks enforce them. Temporary
+filters passed only to `search_restaurants` or `get_menu` are discovery-only
+and must be passed by the assistant to `add_to_cart`. No new persistence
+architecture was added; this limitation is documented for Genie chat.
+
+Consent limitation: `approved: true`, the preview confirmation ID and
+`secondApprovalId` are backend-validated client declarations, not independent
+proof of human consent. The confirmation protocol is preserved; Genie chat
+must show the preview and obtain explicit user approval bound to the
+account/session before placement, and explicit intent before cancellation.
+This gate is not implemented in Phase 3.7.
+
+Prompt-injection boundary: ingestion drops restaurant descriptions and
+retains only structured fields; malicious instruction-like catalogue names
+remain data in bounded outputs. Tests show they cannot trigger actions,
+override commerce rules or reveal tokens, and catalogue text is never
+dynamically evaluated. Because MCP results will reach an LLM in Genie chat,
+complete prompt-injection resistance is not claimed before that chat exists;
+Day 4 must treat all tool output as untrusted data, keep rules in code and
+add an application-side approval gate.
+
+Dependency advisory: `npm audit --omit=dev` exits 1 with two high entries for
+`GHSA-f763-mv98-7rv9` (`mysql2 <= 3.24.6`) through
+`twiggy-genie -> @prisma/client@7.10.1 -> prisma@7.10.1 -> mysql2@3.24.4`.
+The app uses Neon PostgreSQL, not `mysql2`, at runtime; the advisory path is
+the Prisma CLI/config dependency. Latest `mysql2` is 3.27.0;
+`npm audit fix --force` would install breaking `prisma@8.0.1`. No dependency
+change was made, the advisory remains unresolved and the project is not
+claimed to have zero vulnerabilities.
+
+Automated checks on Node 24.24.0: `npm test` passed 191 unit/API tests (11 new),
+`npm run test:data` passed 27, and `npm run typecheck`, `npm run lint`,
+`npm run build` and `git diff --check` exited 0. `npm audit --omit=dev` exited
+1 with the known two high entries. `git status --short` shows only the
+Phase 3.7 files. The new tests reuse the existing MCP SDK-client fixture and
+real pure commerce/checkout/order rules; no rule being tested is mocked away.
+
+Local runtime verification used the development `.env` database (host
+`ep-dark-leaf-birkh0kn`, database `neondb`, never `.env.release`) with a
+fresh isolated development server on `127.0.0.1:59041`; an unrelated
+development server already held port 59031 and was left running. Two fresh
+evaluation accounts (Bengaluru, vegetarian, excludes peanut, ₹1000) were
+created, with `ORDER_SIMULATION_SPEED=1` on the verification server. The
+check verified exactly eight tools, shared REST/MCP cart state, preview
+creating no order, invalid approval rejection with no order created,
+simulated placement, same-key retry replaying one order, shared REST/MCP
+tracking and cart clearing, eligible cancellation with one `CANCELLED` event
+through repeat and REST, cross-account rejection with matching
+`ORDER_NOT_FOUND`, spoofed `userId` rejection, malformed JSON 400, foreign
+Origin 403, missing auth 401 with `WWW-Authenticate: Bearer`, 70 KiB body
+413, private no-store headers and no token echo. Raw tokens and preview IDs
+were never printed or persisted. The temporary script and isolated server
+copy were deleted and only the verification server was stopped. The runtime
+created two evaluation accounts and one simulated cancelled order in the
+development database. MCP Inspector, production MCP deployment verification,
+human review and Phase 3.8 remain pending.
+
+Proposed commit — `Harden MCP guardrails and add end-to-end tests`
+
 ## Entry format for subsequent steps
 
 Use one dated entry per working step. Include what AI changed, the

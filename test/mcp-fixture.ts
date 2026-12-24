@@ -427,7 +427,7 @@ export function servicesFor(
   return { ...catalogue, cart: context.cart, checkout: context.checkout, tracking: context.tracking };
 }
 
-export function createMemoryStore() {
+export function createMemoryStore(catalogue: SearchCatalogue = toolCatalogue) {
   const users = new Map<string, Identity & { email?: string; passwordHash?: string }>();
   const sessions = new Map<string, Session & { id: string; info?: TokenInfo; revoked?: boolean }>();
 
@@ -493,9 +493,9 @@ export function createMemoryStore() {
     orders: [],
     clock: { now: new Date("2026-12-23T12:00:00.000Z") }
   };
-  const cart = createMemoryCart(users, state.drafts);
+  const cart = createMemoryCart(users, state.drafts, catalogue);
   const checkout = createMemoryCheckout(state, users);
-  const tracking = createMemoryTracking(state);
+  const tracking = createMemoryTracking(state, catalogue);
   storeContexts.set(store, { ...state, users, cart, checkout, tracking });
   return { store, users, sessions, clock: state.clock };
 }

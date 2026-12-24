@@ -9,6 +9,10 @@ const privateHeaders = {
   Vary: "Authorization, Origin"
 } as const;
 
+// Every tool call is a small JSON-RPC request. Keep the body cap well below the
+// SDK default (4 MiB) so oversized or malformed payloads fail before parsing.
+export const MAX_MCP_REQUEST_BYTES = 64 * 1024;
+
 function jsonRpcError(
   status: number,
   code: number,
@@ -119,7 +123,8 @@ export async function handleMcpRequest(
   const server = createMcpServer(auth.identity, services);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
-    enableJsonResponse: true
+    enableJsonResponse: true,
+    maxRequestBodySize: MAX_MCP_REQUEST_BYTES
   });
 
   try {
