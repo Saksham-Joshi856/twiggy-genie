@@ -1,17 +1,42 @@
-import type { SafePreview } from "./orchestration.ts";
+import type { SafeCart, SafeOrder, SafePreview } from "./orchestration.ts";
+
+export type ChatDoneResult = {
+  conversationId: string;
+  reply: string;
+  model: string;
+  constraints: unknown;
+  toolResults: { tool: string; summary: string }[];
+  clarification: string | null;
+  cart: SafeCart | null;
+  preview: SafePreview | null;
+  order: SafeOrder | null;
+};
+
+export type ChatEventPayload =
+  | { type: "conversation_started"; conversationId: string }
+  | { type: "assistant_delta"; text: string }
+  | { type: "tool_started"; tool: string; callId?: string; arguments: Record<string, unknown> }
+  | { type: "tool_completed"; tool: string; callId?: string; summary: string }
+  | { type: "tool_failed"; tool: string; callId?: string; code: string; summary: string }
+  | { type: "cart_updated"; cart: SafeCart }
+  | { type: "preview_ready"; preview: SafePreview }
+  | { type: "clarification_required"; message: string }
+  | { type: "assistant_completed"; reply: string }
+  | { type: "error"; code: string; message: string }
+  | { type: "done"; result: ChatDoneResult };
 
 /**
- * Minimal internal event contract for the future Phase 4.5 streaming UI.
- * Events must contain only sanitized data: no tokens, confirmation IDs,
+ * Every event carries a stable execution ID and a monotonic sequence number.
+ * Payloads must contain only sanitized data: no tokens, confirmation IDs,
  * private addresses, API keys or hidden model reasoning.
  */
-export type ChatEvent =
-  | { type: "tool_started"; tool: string; arguments: Record<string, unknown> }
-  | { type: "tool_completed"; tool: string; summary: string }
-  | { type: "tool_failed"; tool: string; code: string; summary: string }
-  | { type: "assistant_completed"; reply: string }
-  | { type: "clarification_required"; message: string }
-  | { type: "preview_ready"; preview: SafePreview };
+export type ChatEvent = ChatEventPayload & { executionId: string; sequence: number };
+
+export const CHAT_EVENT_TYPES = new Set<string>([
+  "conversation_started", "assistant_delta", "tool_started", "tool_completed",
+  "tool_failed", "cart_updated", "preview_ready", "clarification_required",
+  "assistant_completed", "error", "done"
+]);
 
 const sensitiveKey = /(?:confirm|token|authorization|password|secret|address|idempotency|approval)/i;
 const sensitiveValue = /\b(?:pat|eval|web)_[\w-]{43}\b|\bord_[\w-]{43}\b|sk-or-[A-Za-z0-9-]{8,}/g;
@@ -44,4 +69,16 @@ export function sanitizeEventArgs(argumentsValue: Record<string, unknown>): Reco
 
 export function eventSummary(text: string): string {
   return redactSensitiveText(text).slice(0, 500);
+}
+
+export function createChatEventEmitter(executionId: string, onEvent?: (event: ChatEvent) => void) {
+  const events: ChatEvent[] = [];
+  let sequence = 0;
+  const emit = (payload: ChatEventPayload): ChatEvent => {
+    const event = { ...payload, executionId, sequence: ++sequence } as ChatEvent;
+    events.push(event);
+    onEvent?.(event);
+    return event;
+  };
+  return { executionId, events, emit };
 }

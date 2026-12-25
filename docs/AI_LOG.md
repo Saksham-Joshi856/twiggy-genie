@@ -1173,3 +1173,29 @@ Freebuff implemented Phase 4.4 from baseline `6a57495`. The working tree was cle
 - Phase 4.5 streaming UI and Phase 4.6 secure approval UI remain.
 
 Proposed commit — `Add controlled Genie cart, preview and tracking tool orchestration`
+
+## 25 Dec 2026 · Phase 4.5 · Streaming Genie chat and visible tool execution events
+
+Freebuff implemented Phase 4.5 from baseline `a943b4b`. The working tree was clean and the baseline passed 263 unit/API and 27 catalogue tests.
+
+### What changed
+- `src/chat/sse.ts`: SSE headers and frame encoder, incremental parser, typed chat-event validation and fetch-based `readChatSse` consumer with abort handling.
+- `src/chat/events.ts`: added `conversation_started`, `assistant_delta`, `cart_updated`, `error` and `done` payloads; every event now has `executionId` and monotonic `sequence`; tool events can carry `callId`; added the event emitter.
+- `src/chat/handler.ts`: content negotiation for `Accept: text/event-stream`; pre-stream auth/setup validation; repeated orchestration refactored behind an event emitter; actual `streamChatCompletion` rounds; complete tool-call argument assembly; suppression of intermediate tool-round text; live `tool_started`/`tool_completed`/`tool_failed`; safe `cart_updated`; `preview_ready` only when validation passes; bounded final `assistant_delta` frames; `AbortSignal` and stream cancellation cleanup; optimistic abort reconciliation without mutation replay; SSE `error` events after headers and one terminal `done` on normal completion. JSON responses stay backward compatible.
+- `test/streaming.test.ts`: 18 focused offline streaming tests with mocked provider streams and the real MCP handler/commerce fixture.
+- `scripts/verify-chat-phase45.ts`: local mocked-streaming-LLM/real-MCP/development-database workflow with live `tool_started` gating, cart and preview events, no order, persistence, cleanup and a provider 429 failure scenario.
+- `README.md` and `ARCHITECTURE.md`: documented the SSE contract, event schemas, provider streaming, tool visibility, redaction, cancellation, persistence, frontend consumption, Vercel runtime notes and Phase 4.6/4.7 handover.
+
+### Evidence checked
+- Offline tests: `npm test` passed 281 unit/API tests (18 new; baseline 263), `npm run test:data` passed 27. Total 308 tests passed.
+- `npm run typecheck` exited 0, `npm run lint` exited 0, `npm run build` exited 0, `git diff --check` exited 0, `git status --short` shows only intended Phase 4.5 files.
+- `npm audit --omit=dev` exited 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
+- Local runtime on port 3101 (port 3100 was already in use) against development Neon target `ep-dark-leaf-birkh0kn-pooler.../neondb`: streamed search with constraints, live `tool_started` before the real MCP add call completed, safe `tool_completed`, progressive assistant deltas, Safe cart update matching REST cart, valid `preview_ready`, blocked placement/cancellation, no order created, terminal `done`, persisted final messages, delegated credential cleanup and a provider 429 SSE error without `done` all passed. No live OpenRouter request was made; 0 orders were created.
+- `test/streaming.test.ts` additionally covers SSE junk/UTF-8 fragmentation, parser chunking, malformed provider/tool streams, duplicate add prevention, conversation conflict, client disconnect after mutation, timeout and deadline paths, and reasoning/credential redaction.
+
+### Remaining
+- Live OpenRouter streaming through the new SSE endpoint was not tested; it was not claimed. The free-tier quota remains a blocker.
+- The full Genie frontend and Phase 4.6 approval UI were not built.
+- Local runtime provider text used the mocked provider; MCP and database state were real local/dev components.
+
+Proposed commit — `Add streaming Genie chat and visible tool execution events`
