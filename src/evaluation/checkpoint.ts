@@ -11,6 +11,7 @@ export type Checkpoint = {
   selectedIds: number[];
   model?: string | null;
   deploymentCommit?: string | null;
+  deploymentCommitVerified?: boolean;
   results: Record<string, CaseResult>;
   updatedAt: string;
 };

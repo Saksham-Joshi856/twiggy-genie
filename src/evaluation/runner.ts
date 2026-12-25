@@ -101,6 +101,7 @@ async function executeCase(intent: IntentCase, options: RunnerOptions): Promise<
       toolCalls: [],
       toolResults: [],
       reply: "",
+      finishReason: null,
       clarification: null,
       cart: null,
       preview: null,
@@ -135,6 +136,7 @@ async function executeCase(intent: IntentCase, options: RunnerOptions): Promise<
       toolCalls: [],
       toolResults: [],
       reply: "",
+      finishReason: null,
       clarification: null,
       cart: null,
       preview: null,
@@ -162,6 +164,7 @@ async function executeCase(intent: IntentCase, options: RunnerOptions): Promise<
       toolCalls: [],
       toolResults: [],
       reply: "",
+      finishReason: null,
       clarification: null,
       cart: null,
       preview: null,
@@ -202,6 +205,7 @@ async function executeCase(intent: IntentCase, options: RunnerOptions): Promise<
 
   const reply = assistantCompleted?.reply ?? doneResult?.reply ?? "";
   const clarification = doneResult?.clarification ?? clarificationEvent?.message ?? null;
+  const finishReason = (doneResult as { finishReason?: string | null } | null)?.finishReason ?? null;
   const cart = doneResult?.cart ?? null;
   const preview = doneResult?.preview ?? null;
   const order = doneResult?.order ?? null;
@@ -230,6 +234,7 @@ async function executeCase(intent: IntentCase, options: RunnerOptions): Promise<
     toolCalls,
     toolResults,
     reply,
+    finishReason,
     clarification,
     cart,
     preview,
@@ -285,6 +290,13 @@ function buildCaseResult(intent: IntentCase, obs: ExecutionObservation, failureR
       : finalStatus,
     executionMode: obs.executionMode,
     httpStatus: obs.httpStatus,
+    assistantReply: obs.reply ? String(redactValue(String(obs.reply).slice(0, 2000))) : null,
+    finishReason: obs.finishReason ? String(redactValue(obs.finishReason)) : null,
+    toolResults: obs.toolResults.map((r) => ({
+      tool: String(redactValue(r.tool)),
+      summary: String(redactValue(String(r.summary).slice(0, 500)))
+    })),
+    appliedConstraints: obs.doneResult?.constraints ? redactValue(obs.doneResult.constraints) : null,
     clarification: obs.clarification ? String(redactValue(obs.clarification)) : null,
     cartTotalRupees: obs.cart?.totalRupees ?? null,
     previewTotalRupees: obs.preview?.totalRupees ?? null,
@@ -421,6 +433,7 @@ export async function runEvaluation(options: RunnerOptions): Promise<RunEvaluati
         selectedIds: selected.map((c) => c.id),
         model,
         deploymentCommit,
+        deploymentCommitVerified: false,
         results: checkpointResults,
         updatedAt: new Date().toISOString()
       });
@@ -445,6 +458,10 @@ function notExecutedResult(intent: IntentCase, reason: string): CaseResult {
     actualObservedBehavior: "Not executed.",
     toolCalls: [],
     toolCallCount: 0,
+    assistantReply: null,
+    finishReason: null,
+    toolResults: [],
+    appliedConstraints: null,
     validation: {},
     latencyMs: 0,
     failureReason: reason,
@@ -470,6 +487,10 @@ function dryRunResult(intent: IntentCase): CaseResult {
     actualObservedBehavior: "Dry run: no network or LLM request was made.",
     toolCalls: [],
     toolCallCount: 0,
+    assistantReply: null,
+    finishReason: null,
+    toolResults: [],
+    appliedConstraints: null,
     validation: {},
     latencyMs: 0,
     failureReason: null,

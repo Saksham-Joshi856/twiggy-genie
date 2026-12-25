@@ -4,6 +4,7 @@ export type ChatDoneResult = {
   conversationId: string;
   reply: string;
   model: string;
+  finishReason?: string | null;
   constraints: unknown;
   toolResults: { tool: string; summary: string }[];
   clarification: string | null;

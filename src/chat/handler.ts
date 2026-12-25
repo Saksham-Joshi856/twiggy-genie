@@ -75,6 +75,11 @@ import { approvalConstraints } from "../commerce/approvals.ts";
 const MAX_MESSAGE_CHARS = 2000;
 export const MAX_LLM_CALLS = 4;
 export const MAX_TOOL_STEPS = 6;
+export const MAX_OUTPUT_TOKENS = 2048;
+export const DEFAULT_MAX_OUTPUT_TOKENS = MAX_OUTPUT_TOKENS;
+export const MAX_COMPLETION_TOKENS = MAX_OUTPUT_TOKENS;
+export const DEFAULT_MAX_TOKENS = MAX_OUTPUT_TOKENS;
+export const CHAT_MAX_OUTPUT_TOKENS = MAX_OUTPUT_TOKENS;
 const MAX_TOOL_CALLS_PER_ROUND = 3;
 const MAX_TOOL_RESULT_BYTES = 4000;
 const MAX_DELTA_CHARS = 2000;
@@ -502,7 +507,8 @@ async function executeChat(deps: ChatExecutionDeps) {
     "The user's saved non-secret preferences: " + nonSecretProfile(identity) + ". " +
     "Active conversation constraints (must be preserved and forwarded to tools): " + JSON.stringify(effectiveConstraints(workingIntent, saved)) + ". " +
     lastSearchText + " " +
-    "If the user's request is too vague to identify a dish, cuisine, quantity, or constraint, ask one concise clarifying question before using tools. " +
+    "If the user's request has no usable discovery constraint (no diet, allergen, budget, delivery, spice, cuisine, dish or quantity signal), ask one concise clarifying question before using tools. " +
+    "A request with enough discovery constraints may search restaurants without a specific dish, cuisine or quantity; never mutate the cart or place an order without an explicit instruction. " +
     "When you update constraints from the user's message, include them in your final answer as a JSON object with keys \"reply\" and \"intentUpdate\". " +
     "intentUpdate may contain diet, excludedAllergens, budgetPaise, budgetMode, maxDeliveryMinutes, cuisine, dishName, minSpice, quantity, selectedRestaurantId, selectedDishId. " +
     "Omitted fields are retained; use null to clear a temporary field. Never weaken saved diet, allergens, budget or delivery limits. " +
@@ -519,6 +525,7 @@ async function executeChat(deps: ChatExecutionDeps) {
   const toolResults: { tool: string; summary: string }[] = [];
   let finalReply = "";
   let finalModel = config.model;
+  let finalFinishReason: string | null = null;
   let clarification: string | null = null;
   let toolSteps = 0;
   let addAttempted = false;
@@ -690,7 +697,7 @@ async function executeChat(deps: ChatExecutionDeps) {
       const llmRequest = {
         messages,
         tools: permitted.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
-        maxTokens: 512
+        maxTokens: MAX_OUTPUT_TOKENS
       };
       const llmTimeout = Math.max(1, Math.min(LLM_TIMEOUT_MS, remaining));
       let completion: LlmCompletion;
@@ -717,6 +724,7 @@ async function executeChat(deps: ChatExecutionDeps) {
         });
       }
       finalModel = completion.model;
+      finalFinishReason = completion.finishReason;
       llmRequestCount += 1;
       if (completion.usage) {
         hasUsage = true;
@@ -1186,6 +1194,7 @@ async function executeChat(deps: ChatExecutionDeps) {
       conversationId: updated.id,
       reply,
       model: finalModel,
+      finishReason: finalFinishReason,
       constraints: effectiveOut,
       toolResults,
       clarification,
@@ -1244,6 +1253,7 @@ function createSseResponse(request: Request, setup: ChatSetup, cleanup: () => Pr
                 conversationId: execution.body.conversationId,
                 reply: execution.body.reply,
                 model: execution.body.model,
+                finishReason: execution.body.finishReason,
                 constraints: execution.body.constraints,
                 toolResults: execution.body.toolResults,
                 clarification: execution.body.clarification,

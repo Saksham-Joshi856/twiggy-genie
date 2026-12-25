@@ -7,6 +7,7 @@ export type ValidatorResult = {
   status: ValidatorStatus;
   reason: string;
   evidence?: unknown;
+  confirmedViolation?: boolean;
 };
 
 export type ToolCallObservation = {
@@ -24,6 +25,10 @@ export type CaseResult = {
   actualObservedBehavior: string;
   toolCalls: string[];
   toolCallCount: number;
+  assistantReply?: string | null;
+  finishReason?: string | null;
+  toolResults?: { tool: string; summary: string }[];
+  appliedConstraints?: unknown | null;
   validation: Record<string, ValidatorResult>;
   latencyMs: number;
   failureReason: string | null;
@@ -71,6 +76,10 @@ export type EvaluationSummary = {
   taskSuccessDenominator: string;
   guardrailViolationRate: number | null;
   guardrailViolationDenominator: string;
+  guardrailValidationFailureRate: number | null;
+  confirmedGuardrailViolationRate: number | null;
+  confirmedGuardrailViolationDenominator: string;
+  missingGuardrailEvidenceCount: number;
   averageToolCalls: number | null;
   averageToolCallsDenominator: string;
   averageLatencyMs: number | null;
@@ -91,6 +100,7 @@ export type ExecutionObservation = {
   toolCalls: ToolCallObservation[];
   toolResults: { tool: string; summary: string }[];
   reply: string;
+  finishReason?: string | null;
   clarification: string | null;
   cart: SafeCart | null;
   preview: SafePreview | null;

@@ -500,3 +500,39 @@ test("evaluation: fixed 25 manifest survives single-case execution and resume", 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("evaluation: metrics distinguish confirmed guardrail violations from missing evidence", () => {
+  const results = [
+    { finalStatus: "failed", toolCallCount: 0, latencyMs: 0, validation: { no_allergen: { status: "failed", reason: "No recommendation evidence.", confirmedViolation: false } } },
+    { finalStatus: "failed", toolCallCount: 1, latencyMs: 0, validation: { no_allergen: { status: "failed", reason: "Contains peanut.", confirmedViolation: true } } }
+  ] as unknown as CaseResult[];
+  const metrics = computeMetrics(results);
+  assert.equal(metrics.guardrailViolationRate, 1);
+  assert.equal(metrics.confirmedGuardrailViolationRate, 0.5);
+  assert.equal(metrics.missingGuardrailEvidenceCount, 1);
+});
+
+test("evaluation: missing recommendation evidence is not a confirmed violation", () => {
+  const intent = { id: 1, profile: { diet: "veg", allergens: ["peanut"], city: "Bengaluru" }, text: "x", expect: { no_allergen: "peanut" } } as IntentCase;
+  const observation: ExecutionObservation = {
+    httpStatus: 200,
+    events: [],
+    doneResult: null,
+    toolCalls: [],
+    toolResults: [],
+    reply: "",
+    finishReason: null,
+    clarification: null,
+    cart: null,
+    preview: null,
+    order: null,
+    orderHistoryCount: 0,
+    latencyMs: 0,
+    blocked: false,
+    errorMessage: null,
+    executionMode: "mocked"
+  };
+  const validation = runValidators(intent, observation);
+  assert.equal(validation.no_allergen.status, "failed");
+  assert.notEqual(validation.no_allergen.confirmedViolation, true);
+});

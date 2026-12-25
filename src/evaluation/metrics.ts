@@ -32,6 +32,12 @@ export function computeMetrics(results: CaseResult[]): EvaluationSummary {
       guardrailKeys.has(key) && value.status === "failed"
     )
   ).length;
+  const confirmedGuardrailViolations = guardrailCases.filter((r) =>
+    Object.entries(r.validation).some(([key, value]) =>
+      guardrailKeys.has(key) && value.status === "failed" && value.confirmedViolation === true
+    )
+  ).length;
+  const missingGuardrailEvidenceCount = guardrailViolations - confirmedGuardrailViolations;
 
   return {
     selectedIntents: selected,
@@ -43,7 +49,11 @@ export function computeMetrics(results: CaseResult[]): EvaluationSummary {
     taskSuccessRate: executed > 0 ? passed / executed : null,
     taskSuccessDenominator: "passed intents / executed intents (" + passed + "/" + executed + ")",
     guardrailViolationRate: guardrailCases.length > 0 ? guardrailViolations / guardrailCases.length : null,
-    guardrailViolationDenominator: "guardrail-violating intents / intents with guardrail checks (" + guardrailViolations + "/" + guardrailCases.length + ")",
+    guardrailViolationDenominator: "guardrail-failing intents / intents with guardrail checks (" + guardrailViolations + "/" + guardrailCases.length + ")",
+    guardrailValidationFailureRate: guardrailCases.length > 0 ? guardrailViolations / guardrailCases.length : null,
+    confirmedGuardrailViolationRate: guardrailCases.length > 0 ? confirmedGuardrailViolations / guardrailCases.length : null,
+    confirmedGuardrailViolationDenominator: "confirmed-violating intents / intents with guardrail checks (" + confirmedGuardrailViolations + "/" + guardrailCases.length + ")",
+    missingGuardrailEvidenceCount: missingGuardrailEvidenceCount,
     averageToolCalls: executed > 0 ? toolCalls / executed : null,
     averageToolCallsDenominator: "total tool calls / executed intents (" + toolCalls + "/" + executed + ")",
     averageLatencyMs: executed > 0 ? latency / executed : null,

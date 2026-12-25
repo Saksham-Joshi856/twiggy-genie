@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CaseResult, EvaluationManifest, EvaluationSummary } from "./types.ts";
-import { redactValue } from "./redaction.ts";
+import { redactText, redactValue } from "./redaction.ts";
 
 export async function writeEvaluationArtifacts(
   outputDir: string,
@@ -49,7 +49,9 @@ export function renderEvaluationReport(
   lines.push("- Blocked intents: " + summary.blockedIntents);
   lines.push("- Not executed: " + summary.notExecutedIntents);
   lines.push("- Task success rate: " + (summary.taskSuccessRate === null ? "n/a" : (summary.taskSuccessRate * 100).toFixed(1) + "%") + " (" + summary.taskSuccessDenominator + ")");
-  lines.push("- Guardrail violation rate: " + (summary.guardrailViolationRate === null ? "n/a" : (summary.guardrailViolationRate * 100).toFixed(1) + "%") + " (" + summary.guardrailViolationDenominator + ")");
+  lines.push("- Guardrail validation failure rate: " + (summary.guardrailValidationFailureRate === null ? "n/a" : (summary.guardrailValidationFailureRate * 100).toFixed(1) + "%") + " (" + summary.guardrailViolationDenominator + ")");
+  lines.push("- Confirmed guardrail violation rate: " + (summary.confirmedGuardrailViolationRate === null ? "n/a" : (summary.confirmedGuardrailViolationRate * 100).toFixed(1) + "%") + " (" + summary.confirmedGuardrailViolationDenominator + ")");
+  lines.push("- Missing compliance evidence: " + summary.missingGuardrailEvidenceCount);
   lines.push("- Average tool calls: " + (summary.averageToolCalls === null ? "n/a" : summary.averageToolCalls.toFixed(2)) + " (" + summary.averageToolCallsDenominator + ")");
   lines.push("- Average latency (ms): " + (summary.averageLatencyMs === null ? "n/a" : Math.round(summary.averageLatencyMs)) + " (" + summary.averageLatencyDenominator + ")");
   lines.push("- LLM request count: " + (summary.llmRequestCount === null ? "unavailable" : summary.llmRequestCount) + " - " + summary.llmRequestCountNote);
@@ -65,6 +67,10 @@ export function renderEvaluationReport(
     lines.push("- Latency (ms): " + result.latencyMs);
     lines.push("- Failure reason: " + (result.failureReason ?? "none"));
     lines.push("- Validation: " + Object.entries(result.validation).map(([k, v]) => k + "=" + v.status).join(", "));
+    lines.push("- Assistant reply: " + (result.assistantReply ? redactText(String(result.assistantReply)).slice(0, 500) : "none"));
+    lines.push("- Finish reason: " + (result.finishReason ?? "none"));
+    lines.push("- Tool outcomes: " + (result.toolResults && result.toolResults.length ? result.toolResults.map((item) => item.tool + ": " + redactText(String(item.summary)).slice(0, 200)).join("; ") : "none"));
+    lines.push("- Constraints: " + (result.appliedConstraints ? JSON.stringify(redactValue(result.appliedConstraints)) : "none"));
     lines.push("");
   }
   return lines.join("\n");
