@@ -2,6 +2,8 @@ import { handleChat } from "../../../chat/handler.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Match the 55-second chat orchestration deadline (REQUEST_DEADLINE_MS) plus cleanup headroom.
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const accountsModule = await import("../../../lib/accounts.ts");

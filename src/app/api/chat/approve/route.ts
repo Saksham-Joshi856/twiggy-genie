@@ -2,6 +2,8 @@ import { handleApproval } from "../../../../approvals/handler.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Cover the 15-second MCP approval call timeout plus Neon transaction and cleanup headroom.
+export const maxDuration = 30;
 
 export async function POST(request: Request) {
   const accountsModule = await import("../../../../lib/accounts.ts");

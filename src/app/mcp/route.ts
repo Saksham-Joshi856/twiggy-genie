@@ -9,6 +9,8 @@ import type { McpServices } from "../../mcp/tools.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Cover Neon connection/query timeouts (15 s) on cold serverless invocations.
+export const maxDuration = 30;
 
 // Resolve the database lazily per tool call. The caller's identity always comes
 // from the authenticated MCP request, never from tool arguments.
