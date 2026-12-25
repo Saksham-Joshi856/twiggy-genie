@@ -1199,3 +1199,34 @@ Freebuff implemented Phase 4.5 from baseline `a943b4b`. The working tree was cle
 - Local runtime provider text used the mocked provider; MCP and database state were real local/dev components.
 
 Proposed commit — `Add streaming Genie chat and visible tool execution events`
+
+## 25 Dec 2026 · Phase 4.6 · Server-controlled approval, order placement and cancellation
+
+Freebuff implemented Phase 4.6 from baseline `d6d5d17`. The working tree was clean and the baseline passed 281 unit/API and 27 catalogue tests.
+
+### What changed
+- `prisma/schema.prisma` and `prisma/migrations/20261225090000_chat_approvals`: added `ChatApproval` and `ApprovalKind`/`ApprovalState` enums, owner/conversation/preview foreign keys, indexes and a kind/field check. The migration was presented and then applied only to the development Neon branch `ep-dark-leaf-birkh0kn.../neondb` after verifying the target; `prisma migrate status` reports 8 migrations applied.
+- `src/commerce/approvals.ts`: shared stages, safe snapshot/view/receipt/tracked-order types, constraint comparison and result shapes.
+- `src/approvals/store.ts` and `src/approvals/prisma-store.ts`: approval store interface, memory store for offline tests and the production Prisma implementation.
+- `src/approvals/service.ts`: preview approval registration, single and double order approval, cancellation request/approval, stable persisted idempotency key, stage guard, expiry/constraint/stale/uncertain handling, MCP execution with the separate approval allowlist, and credential/client cleanup.
+- `src/approvals/handler.ts`, `src/app/api/chat/approve/route.ts`, `src/app/api/chat/cancel/route.ts`: web-session endpoints with same-origin, strict body validation, rate-limit backstop and private no-store responses. `POST /api/chat/approve` accepts an optional explicit `confirmSecond: true` only for the separate high-value second action.
+- `src/chat/handler.ts`, `src/chat/orchestration.ts`, `src/chat/events.ts`, `src/mcp/client.ts`: preview approval registration and safe `preview_ready` metadata, `apr_` redaction and separate `APPROVAL_PERMITTED_TOOLS`.
+- `test/approval.test.ts`: 17 focused offline tests using the real MCP server handler, SDK fixtures and real commerce services.
+- `scripts/verify-chat-phase46.ts`: mocked-LLM/real-local-MCP/development-Neon verification for the full A-P single/cancellation flow and the high-value double-approval flow.
+- `README.md` and `ARCHITECTURE.md`: documented the approval trust boundary, schema/tradeoffs, API contracts, threshold, cancellation, idempotency, security, frontend contract, test results, development DB side effects, limits and Phase 4.7 handover; updated current migration counts to eight.
+
+### Safety issue found and fixed during local verification
+- The first high-value local run exposed a real stage bug: a sequential duplicate of the first approval (same body, no second-action distinction) was accepted as the second approval and placed the order. Offline concurrent tests had not exposed the sequential double-click path. Freebuff added an explicit `confirmSecond: true` request field for the second action, rejected premature second actions with 409 `SECOND_APPROVAL_NOT_READY`, made repeated first actions return 202 `replayed: true` without MCP or an order, rejected `confirmSecond` on single/cancellation approvals, and added regressions. The full local workflow then passed.
+
+### Evidence checked
+- Offline tests: `npm test` passed 298 unit/API tests (17 new; baseline 281), `npm run test:data` passed 27. Total 325 tests passed.
+- `npm run typecheck` exit 0, `npm run lint` exit 0 with no warnings, `npm run build` exit 0, `git diff --check` exit 0, `npx prisma validate` exit 0, `npx prisma migrate status` up to date with 8 migrations. `git status --short` shows only intended Phase 4.6 files. `npm audit --omit=dev` exits 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
+- Local runtime on port 3112 with a mocked streaming LLM, real local MCP and development Neon: A-P single approval/cancellation passed, including zero orders before approval, one order after approval, repeat replay, empty cart, cancellation request with no early cancellation, actual CANCELLED status and one cancellation timeline event. High-value flowed through premature second rejection, first approval with zero orders, repeated first approval with zero orders, explicit second approval creating one order and repeated final approval with no duplicate. One transient `GET /api/cart` 503 from Neon connection acquisition was retried by the script and then succeeded; a direct read also succeeded and it was not treated as a product failure. Final run side effects: 2 accounts, 2 simulated orders (1 CANCELLED, 1 PLACED), 2 previews, 3 approvals, 2 conversations, 12 messages, 12 delegated tokens created and revoked, 0 active chat tokens. Earlier attempts left 4 more accounts, 3 orders, 3 previews, 5 approvals and one cart with 6×D2110. Total left in development Neon: 6 `phase46-*@example.test` accounts, 5 simulated orders (3 CANCELLED, 2 PLACED), 5 previews, 8 approvals. Live OpenRouter requests: 0. No production database or production simulation speed was changed.
+- Approval responses were checked for `Cache-Control: private, no-store`, no raw `ord_`/`pat_` values, no confirmation/idempotency/second-approval fields, no test delivery address and no delegated token leakage. The model context and preview SSE event were checked for no approval reference or raw confirmation data.
+
+### Remaining
+- The full Genie approval/cancellation frontend and browser verification remain for Phase 4.7. No hosted Vercel deployment, production migration or production order verification was performed.
+- Live OpenRouter was not called because the free-tier quota remains a blocker; local chat used the mocked streaming provider.
+- The approval rate limiter is a process-local backstop, expired `ChatApproval` rows have no cleanup job, and a browser click does not prove physical human identity. Real payments and real restaurant orders remain out of scope.
+
+Proposed commit — `Add server-controlled approval, order placement and cancellation`

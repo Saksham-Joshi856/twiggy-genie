@@ -15,6 +15,9 @@ export const PERMITTED_CHAT_TOOLS = new Set<string>([
 
 export const BLOCKED_CHAT_TOOLS = new Set<string>(["place_order", "cancel_order"]);
 
+// The authenticated application approval path is separate from the LLM path.
+export const APPROVAL_PERMITTED_TOOLS = new Set<string>(["place_order", "cancel_order", "track_order"]);
+
 export class McpClientError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -182,6 +185,12 @@ export function permittedToolDefinitions(tools: readonly McpDiscoveredTool[]): M
 export function assertToolPermitted(name: string): void {
   if (!PERMITTED_CHAT_TOOLS.has(name)) {
     throw new McpClientError("TOOL_NOT_PERMITTED", "Tool " + name + " is not permitted in this phase.");
+  }
+}
+
+export function assertApprovalToolPermitted(name: string): void {
+  if (!APPROVAL_PERMITTED_TOOLS.has(name)) {
+    throw new McpClientError("TOOL_NOT_PERMITTED", "Tool " + name + " is not permitted for application approval.");
   }
 }
 

@@ -14,7 +14,7 @@ The `^24.7.0` range keeps Vercel on the tested major version. See
 From the directory containing `package.json`, configure the pooled
 `DATABASE_URL` for your seeded development branch in `.env`. See
 [Neon connectivity](#neon-connectivity) and the setup below. Before starting the app,
-check that your development database has all six migrations applied.
+check that your development database has all eight migrations applied.
 
 ```sh
 npm ci
@@ -117,7 +117,7 @@ that branch and the same database. Check the branch in Neon before running
 any writes. Matching hostnames alone cannot identify production. Inspect
 the target schema in Neon and run `npx prisma migrate status` to review
 pending migrations.
-For a fresh database expect six migrations, in order.
+For a fresh database expect eight migrations, in order.
 
 1. `20261221124032_init_commerce`
 2. [`20261222090000_access_token_kind`](prisma/migrations/20261222090000_access_token_kind/migration.sql)
@@ -284,7 +284,7 @@ enter real details or reuse either password elsewhere.
 | Aarav | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, exclude peanut, ₹300 |
 | Meera | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, exclude dairy, ₹500 |
 
-Run the following after applying all six schema migrations. It reads the
+Run the following after applying all eight schema migrations. It reads the
 connection settings and prints the endpoint ID and database without
 connecting to the database.
 
@@ -448,7 +448,7 @@ refresh the cart before retrying an add.
 ### Check against a local development server
 
 Confirm the app points to a disposable or development database with the
-six migrations and v1 catalogue. With Next running on port 3001, run
+eight migrations and v1 catalogue. With Next running on port 3001, run
 `node scripts/verify-cart.ts 3001` in a second terminal. This creates two
 fresh evaluation users and leaves them in that database. The script checks
 unsafe dishes, ETA, parallel adds, isolation, stale changes, edits, clear
@@ -511,7 +511,7 @@ or reload. A new checkout after a reload requires a fresh review.
 
 ### Local checkout test
 
-With the six migrations and official catalogue in a development database,
+With the eight migrations and official catalogue in a development database,
 start the app on port 3001 and run `node scripts/verify-checkout.ts 3001`
 in another terminal. Each successful run creates two evaluation accounts
 and two simulated orders in that database. It checks missing approval,
@@ -572,7 +572,7 @@ timestamps recorded.
 
 ### Local tracking test
 
-Use a seeded development database with six migrations, the default speed
+Use a seeded development database with eight migrations, the default speed
 and the local app on port 3001. Run `node scripts/verify-orders.ts 3001`
 in a second terminal. A successful run creates two evaluation accounts
 and two simulated orders, cancels one twice concurrently and checks
@@ -2536,3 +2536,64 @@ Freebuff implemented Phase 4.5 from baseline `a943b4b`. The authenticated chat e
 - **Limits and Vercel runtime.** The existing four LLM calls, six tool steps, three tool calls per round, bounded tool results and 55-second deadline still apply. The route stays on the Node.js runtime with `dynamic = "force-dynamic"`. Streaming uses Web Streams in the Route Handler; Vercel Node functions support streamed responses, but the platform function timeout must remain longer than the 55-second internal deadline. No in-memory session or persistent stream is shared across invocations, and no extra LLM request is made for progress text.
 - **Verification.** `test/streaming.test.ts` adds 18 offline tests with mocked provider streams and the real MCP handler/commerce fixture. They cover negotiation, pre-stream errors, headers and framing, parser chunking, live tool timing, fragmented text and tool arguments, blocked tools, duplicate adds, safe cart and preview events, empty-response fallback, reasoning redaction, provider 429/timeout, request deadline, malformed streams, limits, credential cleanup, conversation conflict and client disconnection. `scripts/verify-chat-phase45.ts` runs a mocked-LLM/real-MCP/development-database streamed workflow and passed search, live `tool_started`, safe `tool_completed`, progressive deltas, cart update, valid preview, blocked placement/cancellation, no order, terminal `done`, conversation persistence and a provider 429 failure scenario. Live OpenRouter streaming was not run, so no live model claim is made.
 - **Phase 4.6 and 4.7 handover.** Phase 4.6 can build secure approval on the existing server-side `OrderPreview` state and the safe `preview_ready` event without exposing confirmation or approval identifiers to the model. Phase 4.7 can render the event stream, tool progress, safe cart updates and preview states with `readChatSse`, plain-text rendering and explicit handling of `error`, `done` and disconnect.
+
+## Server-controlled approval, order placement and cancellation (Phase 4.6)
+
+Freebuff implemented Phase 4.6 from commit `d6d5d17`. The working tree was clean and the baseline passed 281 unit/API and 27 catalogue tests. Approval is a separate authenticated application action, not a chat message or model output. The six-tool LLM allowlist is unchanged; model-generated `place_order` and `cancel_order` are still rejected before any MCP transport call, and a message such as "yes" cannot place or cancel an order. No full Genie frontend, UI redesign, real payment, real restaurant order, additional MCP tool, OAuth or paid API service was added.
+
+### Approval state architecture
+
+- **Durable binding.** The new `ChatApproval` Prisma model and migration `20261225090000_chat_approvals` bind each approval to the authenticated `User`, its `Conversation`, the exact `OrderPreview` (for order approval) or owned order ID (for cancellation), frozen snapshot (restaurant, items, quantities, total, ETA, cart version, expiry, required approvals), stage, expiry and server-only execution fields (`confirmationId`, stable `idempotencyKey`, `secondApprovalId`). The approval is never selected as the latest preview for an account.
+- **Opaque reference is not authorization.** The browser receives `apr_` plus 43 base64url characters from 32 random bytes. Only the SHA-256 hash is stored in `referenceHash`; lookups require both the authenticated owner and the hash. Every use revalidates ownership, conversation association, stage, expiry and constraints. Foreign and missing references return the same safe 404 response.
+- **Runtime store.** Production uses `src/approvals/prisma-store.ts`. An in-memory `ApprovalStore` exists only for offline tests; no process-local map is the production approval store on Vercel. The stable idempotency key is `chat-<approval UUID>` and is persisted with the approval row, so serverless retries reuse it.
+- **Migration reason and tradeoffs.** The migration adds two enums, one `ChatApproval` table, a kind/field integrity check, indexes and owner/conversation/preview foreign keys. A separate table keeps approval stage and execution credentials server-side without changing the authoritative `OrderPreview` and checkout transaction rules. The tradeoff is additional sensitive execution fields and JSON snapshots stored server-side and a new row per approval; expired/stale rows are retained for safe replays and are not automatically pruned yet. The migration was applied only to the development Neon branch.
+- **Preview handover.** `preview_ready.preview` now also carries `approvalReference`, `approvalStage` (`awaiting_approval`) and `requiredApprovals`, alongside the real preview restaurant, items, quantities, total, ETA, cart version and expiry. The browser may receive the opaque reference; model context receives only safe text and never the reference, raw `confirmationId`, `secondApprovalId`, idempotency key, delegated token or private delivery address. Event redaction also strips `apr_` tokens. The delivery address is available to the signed-in browser through the existing authenticated profile/order APIs, not through model context or SSE.
+
+### Approval API contracts
+
+| Method and path | Body | Purpose |
+| --- | --- | --- |
+| POST /api/chat/approve | `{"approvalReference":"apr_..."}` | First or single explicit order approval; also approves a cancellation request |
+| POST /api/chat/approve | `{"approvalReference":"apr_...","confirmSecond":true}` | Separate explicit second approval for an order above INR 2000 |
+| POST /api/chat/cancel | `{"conversationId":"<UUID>","orderId":"<UUID>"}` | Resolve an owned order through `track_order`, check `canCancel` and create a cancellation approval card; does not cancel |
+
+Both endpoints require a valid website session cookie (Bearer authorization is rejected for these browser actions), a matching Origin, a strict JSON body, a valid owner-bound reference and bounded request size. Caller-supplied `userId`, account, saved profile, price/total, confirmation count, raw MCP `confirmationId`/`secondApprovalId`, idempotency key, MCP credentials and arbitrary endpoint URL are rejected as unknown or invalid fields. Per-user approval attempts have a 60-per-minute process-local backstop. Responses use `Cache-Control: private, no-store`, `Vary: Origin` and the typed `ApprovalResult` contract:
+
+```json
+{
+  "state": "awaiting_approval | awaiting_second_approval | placed | cancellation_requested | cancelled | expired | stale | failed",
+  "approval": { "approvalReference": "apr_...", "kind": "order | cancellation", "restaurant": {}, "items": [], "totalRupees": "0.00", "etaMinutes": 0, "cartVersion": null, "expiresAt": "...", "requiredApprovals": 1, "currentStage": "..." },
+  "order": { "orderId": "...", "status": "PLACED", "totalRupees": "0.00", "etaMinutes": 0, "placedAt": "...", "replayed": false },
+  "trackedOrder": null,
+  "replayed": false,
+  "error": null
+}
+```
+
+HTTP statuses are 200 for placed/cancelled/replayed results, 202 for `awaiting_second_approval` and a repeated first approval, 400 for invalid input, 401 for an invalid session, 403 for a wrong origin, 404 for unavailable/foreign approvals or orders, 409 for stale/constraints/stage/premature/already-used/too-late rejection, 410 for expiry and 503 for unavailable or uncertain outcomes. Errors contain only safe codes and reasons, never raw internal exceptions or credentials.
+
+### Single approval, high-value double approval and threshold
+
+- **Single workflow.** For totals up to and including INR 2000 (`totalPaise <= 200000`), the user reviews the real preview and explicitly posts the approval action. The backend validates the session, origin, reference, conversation, expiry, constraints and cart consistency, then uses the official MCP client to call `place_order` with the server-held confirmation data and stable key. The existing MCP checkout service rechecks safety and cart state and creates the simulated order in its transaction, returns the authoritative receipt and clears the shared cart. No direct `Order` insert or manual cart clear is performed.
+- **Double workflow.** For totals strictly above INR 2000 (`totalPaise > 200000`, including INR 2000.01), the first approval calls `place_order` without `secondApprovalId`. The real checkout returns `confirm_again` and a server-only `secondApprovalId`, which is stored in the approval row. The response is 202 `awaiting_second_approval` with no order. A later explicit action must send `confirmSecond: true`; that call uses the same confirmation ID, preview, stable idempotency key and stored `secondApprovalId` and returns the actual receipt.
+- **Stage safety.** A sequential or concurrent duplicate of the first action (no `confirmSecond`) never acts as the second approval: it returns 202 with the same `awaiting_second_approval` state, `replayed: true`, no order and no MCP call once the stage is stored. A premature second action before the first approval is rejected with 409 `SECOND_APPROVAL_NOT_READY` without an MCP call. A single-approval order rejects `confirmSecond: true` with 409 `INVALID_APPROVAL_STAGE`, and a cancellation approval rejects `confirmSecond: true` the same way. Exactly INR 2000 requires one approval; INR 2000.01 requires two; this was tested at both boundaries.
+- **Cancellation approval.** `POST /api/chat/cancel` first verifies conversation ownership and resolves the actual owned order with `track_order`, checks `canCancel` and returns an approval card containing the real order. No cancellation happens before approval. Approval calls `cancel_order` through the official MCP client with server-held `confirmed: true`; eligibility remains `PLACED` and `ACCEPTED`. If the order has advanced, the service returns 409 `TOO_LATE_TO_CANCEL` with the actual current status from `track_order`. Repeated cancellation returns the stored cancelled order and creates no second cancellation timeline event. Cart items are not restored and no refund behaviour is invented. Cancellation approvals also expire after 10 minutes.
+
+### Idempotency, concurrency, stale previews and security
+
+- **Retries and uncertain outcomes.** The same persisted `chat-<approval UUID>` key is reused across retries. A lost or uncertain MCP transport response leaves the approval stage unchanged and returns 503 `APPROVAL_UNCERTAIN`; retrying the same action reuses the same preview, key and (for the second action) `secondApprovalId`, and existing checkout idempotency replays the same order. A double click, duplicate HTTP request, concurrent tab, repeated first/final approval or client disconnect does not create a duplicate order.
+- **Expiry and stale checks.** Previews and cancellation approvals keep the existing 10-minute lifetime. Before placement the service checks preview expiry with the server clock, compares the preview's saved active-constraint snapshot with the current effective conversation constraints (diet, allergens, budget, mode and delivery limit) and rejects changes with 409 `CONSTRAINTS_CHANGED`. The MCP checkout service remains authoritative for cart version, restaurant/item availability, actual prices, saved profile diet/allergens, missing allergen data, budget, delivery limits, frozen lines and total. Stale or expired previews return clear recovery instructions and never silently reprice or replace dishes; the user must request a fresh preview.
+- **MCP execution policy.** General LLM orchestration keeps `PERMITTED_CHAT_TOOLS` (six read/cart/preview/tracking tools) and rejects `place_order`/`cancel_order`. The approval service has a separate `APPROVAL_PERMITTED_TOOLS` set containing only `place_order`, `cancel_order` and `track_order`, uses owner-bound short-lived delegated `pat_` credentials issued per request, validates the trusted MCP endpoint and closes the client and revokes the credential in `finally` on success and failure. No shared administrator token is used.
+- **Secret protection.** Raw MCP confirmation IDs, `secondApprovalId`, idempotency keys, delegated tokens, API keys, database URLs and raw internal errors are never returned in approval results, model context, chat SSE or generic logs. Responses contain only authoritative safe order/approval data. A browser click is an application approval action and does not prove physical human identity.
+
+### Frontend contract for Phase 4.7
+
+Phase 4.7 components should consume `preview_ready.preview.approvalReference`, `approvalStage` and `requiredApprovals`. Disable the approval button while submitting and show a pending state; this is only a UX safeguard because server checks remain mandatory. On a 202 first approval, replace the button with a separate second-confirmation card whose action sends `confirmSecond: true`; never send both actions from one click. Handle `awaiting_approval`, `awaiting_second_approval`, `placed`, `cancellation_requested`, `cancelled`, `expired`, `stale` and `failed` explicitly. On `APPROVAL_UNCERTAIN`, retry the same action without generating a new reference or key. Refresh the shared cart and order history after placement. Show expired/stale recovery as a request for a fresh preview. Show the actual tracked status after cancellation and the actual current status for too-late cancellation. Render all server text as plain text. Fetch the private delivery address from the authenticated profile/order endpoint when the card needs it; do not expect it in model context or SSE.
+
+### Tests, local verification and limits
+
+- **Offline tests.** `test/approval.test.ts` adds 17 focused tests using the real MCP server handler, official SDK fixtures and real commerce services. They cover the authenticated endpoint, unauthenticated/foreign-origin/tampered/foreign-account rejection, strict unknown-field rejection, single approval below and exactly at INR 2000, INR 2000.01 double approval, first approval creating no order, separate second action, premature second rejection, repeated first and final approval, concurrent first/final requests, stable idempotency, lost-response reconciliation, stale cart, expired preview, changed conversation constraints and saved profile, allergen/diet/price/restaurant-closure rechecks, actual cart clearing, LLM placement/cancellation refusal, cancellation confirmation, too-late and repeated cancellation, cross-account order/conversation isolation, credential redaction/cleanup, cancellation expiry and safe preview event contracts. `npm test` passes 298 unit/API tests (17 new; baseline 281); `npm run test:data` passes 27.
+- **Local runtime.** `scripts/verify-chat-phase46.ts` ran with a mocked streaming LLM, the real local MCP server on port 3112 and the development Neon branch, with `ORDER_SIMULATION_SPEED=1` only on that verification server. It passed A-P for one simulated order: eligible search, real add, preview with zero orders, authenticated approval, exactly one order, repeated approval replay, empty cart, tracking, cancellation request without cancellation, explicit cancellation approval, actual CANCELLED status, repeated cancellation and one cancellation timeline event. The high-value flow passed: premature second rejection, first approval with zero orders, repeated first approval with zero orders, explicit second approval creating one order and repeated final approval with no duplicate. Live OpenRouter requests: 0. Delegated credentials were revoked and the final run left 0 active chat tokens.
+- **Development database side effects.** The final successful run created 2 `phase46-*@example.test` accounts, 2 simulated orders (1 CANCELLED, 1 PLACED), 2 previews, 3 approvals, 2 conversations, 12 messages and 12 revoked delegated tokens. Earlier failed verification attempts (one transient cart read retry and one pre-fix high-value run) left 4 additional accounts, 3 orders (2 CANCELLED, 1 PLACED), 3 previews, 5 approvals and one non-empty cart with 6×D2110. Total left in development Neon: 6 test accounts (`phase46-single-1798185101587`, `phase46-high-1798185151473`, `phase46-single-1798185280325`, `phase46-high-1798185319237`, `phase46-single-1798185605539`, `phase46-high-1798185640084` at `@example.test`), 5 simulated orders (3 CANCELLED, 2 PLACED), 5 previews and 8 approval rows. No production database was touched.
+- **Validation.** `npm test` 298/298 passed; `npm run test:data` 27/27 passed; `npm run typecheck` exit 0; `npm run lint` exit 0 with no warnings; `npm run build` exit 0; `git diff --check` exit 0; `npx prisma validate` exit 0; `npx prisma migrate status` reports all 8 migrations applied. `npm audit --omit=dev` exits 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
+- **Remaining limitations and Phase 4.7 handover.** The full Genie approval UI is not built or browser-verified. No live OpenRouter request, hosted Vercel deployment, production migration or production order verification was performed. The 60-per-minute approval rate limiter is a process-local backstop, not a distributed quota, and expired `ChatApproval` rows have no cleanup job yet. Approval still relies on the authenticated application session and does not claim to prove physical human identity. Phase 4.7 should build the approval and cancellation cards against the typed contracts above, keep second confirmation separate, and rely on server-side validation rather than disabled buttons.

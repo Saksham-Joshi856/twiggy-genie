@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ApprovalStage } from "../commerce/approvals.ts";
 import { stricterDiet, toPaise, type City } from "../commerce/preferences.ts";
 import { normalizeAllergens } from "../commerce/food.ts";
 import type {
@@ -49,6 +50,8 @@ export type SafePreview = {
   etaMinutes: number;
   confirmationsNeeded: 1 | 2;
   expiresAt: string;
+  approvalReference: string | null;
+  approvalStage: ApprovalStage | null;
 };
 
 export type SafeOrder = {
@@ -426,7 +429,11 @@ export function validatePreview(
   return { ready: true };
 }
 
-export function safePreview(preview: PreviewOrderOutput, validation: PreviewValidation): SafePreview {
+export function safePreview(
+  preview: PreviewOrderOutput,
+  validation: PreviewValidation,
+  approval?: { reference: string; stage: ApprovalStage }
+): SafePreview {
   return {
     readyForApproval: validation.ready,
     problem: validation.ready ? null : { code: validation.code, reason: validation.reason },
@@ -442,7 +449,9 @@ export function safePreview(preview: PreviewOrderOutput, validation: PreviewVali
     totalRupees: preview.totalRupees,
     etaMinutes: preview.etaMinutes,
     confirmationsNeeded: preview.confirmationsNeeded,
-    expiresAt: preview.expiresAt
+    expiresAt: preview.expiresAt,
+    approvalReference: validation.ready && approval ? approval.reference : null,
+    approvalStage: validation.ready && approval ? approval.stage : null
   };
 }
 
@@ -454,9 +463,9 @@ export function previewLlmText(preview: SafePreview): string {
     `Total: ₹${preview.totalRupees}. Estimated delivery: ${preview.etaMinutes} min.`,
     `Requires ${preview.confirmationsNeeded} explicit approval${preview.confirmationsNeeded === 2 ? "s" : ""}. Expires at ${preview.expiresAt}.`,
     preview.readyForApproval
-      ? "Preview is ready for the user's explicit approval. No order has been placed. Order placement is not enabled in this phase."
+      ? "Preview is ready for the user's explicit approval in the Twiggy app. No order has been placed. Wait for the user's separate approval action."
       : `Preview is NOT ready for approval [${preview.problem?.code}]: ${preview.problem?.reason}. No order has been placed.`,
-    "Never expose or request a confirmation ID, and never call place_order."
+    "Never expose or request an approval reference, confirmation ID, second approval ID, idempotency key or credential, and never call place_order or cancel_order."
   ].join("\n");
 }
 

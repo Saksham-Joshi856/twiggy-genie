@@ -65,6 +65,9 @@ import {
   type ChatEventPayload
 } from "./events.ts";
 import { formatSseEvent, SSE_HEADERS } from "./sse.ts";
+import { createMemoryApprovalStore, type ApprovalStore } from "../approvals/store.ts";
+import { registerPreviewApproval } from "../approvals/service.ts";
+import { approvalConstraints } from "../commerce/approvals.ts";
 
 const MAX_MESSAGE_CHARS = 2000;
 export const MAX_LLM_CALLS = 4;
@@ -86,6 +89,12 @@ let defaultConversationStore: ConversationStore | undefined;
 function getDefaultConversationStore(): ConversationStore {
   if (!defaultConversationStore) defaultConversationStore = createMemoryConversationStore();
   return defaultConversationStore;
+}
+
+let defaultApprovalStore: ApprovalStore | undefined;
+function getDefaultApprovalStore(): ApprovalStore {
+  if (!defaultApprovalStore) defaultApprovalStore = createMemoryApprovalStore();
+  return defaultApprovalStore;
 }
 
 function tooManyChat(key: string): boolean {
@@ -357,6 +366,7 @@ function combineWithTimeout(external: AbortSignal | undefined, timeoutMs: number
 export type ChatDeps = {
   store?: AccountStore;
   conversationStore?: ConversationStore;
+  approvalStore?: ApprovalStore;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   resolveConfig?: (env: Record<string, string | undefined>) => LlmConfig;
@@ -372,6 +382,7 @@ type CallToolResultLike = { isError?: boolean; content?: { type: string; text?: 
 type ChatSetup = {
   store: AccountStore;
   conversationStore: ConversationStore;
+  approvalStore: ApprovalStore;
   identity: Identity;
   message: string;
   conversation: ConversationRecord;
@@ -395,7 +406,7 @@ type ChatExecutionDeps = ChatSetup & {
 
 async function executeChat(deps: ChatExecutionDeps) {
   const {
-    conversationStore, identity, message, conversation, saved, config, client,
+    conversationStore, approvalStore, identity, message, conversation, saved, config, client,
     credential, permitted, historyMessages, historyOrderId, fetchImpl, now,
     emitter, streaming, signal
   } = deps;
@@ -895,16 +906,54 @@ async function executeChat(deps: ChatExecutionDeps) {
               messages.push({ role: "tool", toolCallId: call.id, content: text });
               continue;
             }
-            const validation = validatePreview(parsed.data, cart, effectiveConstraints(workingIntent, saved));
-            const safe = safePreview(parsed.data, validation);
-            previewOut = safe;
-            lastSuccessful = { tool: "preview_order", data: safe };
-            const text = previewLlmText(safe);
-            toolResults.push({ tool: "preview_order", summary: eventSummary(text) });
+            const effective = effectiveConstraints(workingIntent, saved);
+            const validation = validatePreview(parsed.data, cart, effective);
             if (validation.ready) {
+              let reference: string | null = null;
+              try {
+                reference = await registerPreviewApproval({
+                  approvals: approvalStore,
+                  userId: identity.id,
+                  conversationId: conversation.id,
+                  confirmationId: parsed.data.confirmationId,
+                  expiresAt: parsed.data.expiresAt,
+                  cartVersion: parsed.data.cartVersion,
+                  restaurant: parsed.data.restaurant,
+                  items: parsed.data.items.map((item) => ({
+                    dishId: item.dishId,
+                    name: item.name,
+                    quantity: item.quantity,
+                    unitRupees: item.unitRupees,
+                    lineRupees: item.lineRupees
+                  })),
+                  totalRupees: parsed.data.totalRupees,
+                  etaMinutes: parsed.data.etaMinutes,
+                  requiredApprovals: parsed.data.confirmationsNeeded,
+                  constraints: approvalConstraints(effective)
+                });
+              } catch {
+                reference = null;
+              }
+              if (!reference) {
+                const failureText = "Error [APPROVAL_UNAVAILABLE]: Could not prepare the approval card. No order has been placed.";
+                recordToolError("preview_order", failureText, call.id);
+                messages.push({ role: "tool", toolCallId: call.id, content: failureText });
+                continue;
+              }
+              const safe = safePreview(parsed.data, validation, { reference, stage: "awaiting_approval" });
+              previewOut = safe;
+              lastSuccessful = { tool: "preview_order", data: safe };
+              const text = previewLlmText(safe);
+              toolResults.push({ tool: "preview_order", summary: eventSummary(text) });
               emit({ type: "tool_completed", tool: "preview_order", callId: call.id, summary: eventSummary(text) });
               emit({ type: "preview_ready", preview: safe });
+              messages.push({ role: "tool", toolCallId: call.id, content: text });
             } else {
+              const safe = safePreview(parsed.data, validation);
+              previewOut = safe;
+              lastSuccessful = { tool: "preview_order", data: safe };
+              const text = previewLlmText(safe);
+              toolResults.push({ tool: "preview_order", summary: eventSummary(text) });
               emit({
                 type: "tool_failed",
                 tool: "preview_order",
@@ -912,8 +961,8 @@ async function executeChat(deps: ChatExecutionDeps) {
                 code: validation.code,
                 summary: eventSummary(validation.reason)
               });
+              messages.push({ role: "tool", toolCallId: call.id, content: text });
             }
-            messages.push({ role: "tool", toolCallId: call.id, content: text });
             continue;
           }
 
@@ -1137,6 +1186,7 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
     store = accountsModule.accounts;
   }
   const conversationStore = deps.conversationStore ?? getDefaultConversationStore();
+  const approvalStore = deps.approvalStore ?? getDefaultApprovalStore();
   const env = deps.env ?? process.env;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const resolveConfig = deps.resolveConfig ?? resolveLlmConfig;
@@ -1274,6 +1324,7 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
     const setup: ChatSetup = {
       store,
       conversationStore,
+      approvalStore,
       identity,
       message,
       conversation,

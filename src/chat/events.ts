@@ -39,7 +39,7 @@ export const CHAT_EVENT_TYPES = new Set<string>([
 ]);
 
 const sensitiveKey = /(?:confirm|token|authorization|password|secret|address|idempotency|approval)/i;
-const sensitiveValue = /\b(?:pat|eval|web)_[\w-]{43}\b|\bord_[\w-]{43}\b|sk-or-[A-Za-z0-9-]{8,}/g;
+const sensitiveValue = /\b(?:pat|eval|web)_[\w-]{43}\b|\b(?:ord|apr)_[\w-]{43}\b|sk-or-[A-Za-z0-9-]{8,}/g;
 
 export function redactSensitiveText(text: string): string {
   return text

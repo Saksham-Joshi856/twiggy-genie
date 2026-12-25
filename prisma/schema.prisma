@@ -61,6 +61,7 @@ model User {
   previews OrderPreview[]
   orders   Order[]
   conversations Conversation[]
+  approvals ChatApproval[]
 }
 
 model Profile {
@@ -191,6 +192,7 @@ model OrderPreview {
   consumedAt             DateTime? @db.Timestamptz(3)
   createdAt              DateTime  @default(now()) @db.Timestamptz(3)
   order                  Order?
+  approvals              ChatApproval[]
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKeyHash])
@@ -254,6 +256,7 @@ model Conversation {
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   messages ConversationMessage[]
+  approvals ChatApproval[]
 
   @@index([userId, updatedAt])
 }
@@ -267,4 +270,50 @@ model ConversationMessage {
   createdAt      DateTime        @default(now()) @db.Timestamptz(3)
 
   @@index([conversationId, createdAt])
+}
+
+enum ApprovalKind {
+  ORDER
+  CANCELLATION
+}
+
+enum ApprovalState {
+  AWAITING_APPROVAL
+  AWAITING_SECOND_APPROVAL
+  PLACED
+  CANCELLATION_REQUESTED
+  CANCELLED
+  EXPIRED
+  STALE
+  FAILED
+}
+
+// Server-controlled approval state. Raw confirmationId, idempotencyKey and
+// secondApprovalId stay on the server and are never returned to the browser or model.
+model ChatApproval {
+  id               String        @id @default(uuid()) @db.Uuid
+  referenceHash    String        @unique
+  userId           String        @db.Uuid
+  user             User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  conversationId   String        @db.Uuid
+  conversation     Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  kind             ApprovalKind
+  state            ApprovalState @default(AWAITING_APPROVAL)
+  previewId        String?       @db.Uuid
+  preview          OrderPreview? @relation(fields: [previewId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderId          String?       @db.Uuid
+  confirmationId   String?       @db.VarChar(200)
+  idempotencyKey   String?       @db.VarChar(128)
+  secondApprovalId String?       @db.Uuid
+  constraints      Json?
+  snapshot         Json
+  orderSnapshot    Json?
+  expiresAt        DateTime      @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([id, userId])
+  @@index([userId, state])
+  @@index([previewId])
+  @@index([orderId])
 }
