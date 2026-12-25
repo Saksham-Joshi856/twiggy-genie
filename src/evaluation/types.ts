@@ -37,6 +37,7 @@ export type CaseResult = {
   llmRequestCount: number | null;
   llmUsage: { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null; costUsd: number | null } | null;
   errorMessage: string | null;
+  provenance?: "newly_executed" | "reused_checkpoint" | "not_executed";
 };
 
 export type ManifestCase = {

@@ -17,6 +17,7 @@ function usage(): string {
     "  --request-budget <n>     Maximum number of chat requests to make.",
     "  --dataset <path>         Path to intents.json.",
     "  --output-dir <path>      Directory for evaluation artifacts.",
+    "  --run-id <id>            Write this run under artifacts/evaluation/<id>.",
     "  --ids <a,b,c>            Evaluate only the listed intent ids.",
     "  --fixed-25               Use the fixed 25-intent representative manifest.",
     "  --pacing-ms <n>          Delay between live cases. Default 2000.",
@@ -35,6 +36,7 @@ const { values } = parseArgs({
     "request-budget": { type: "string" },
     dataset: { type: "string" },
     "output-dir": { type: "string" },
+    "run-id": { type: "string" },
     ids: { type: "string" },
     "pacing-ms": { type: "string" },
     "timeout-ms": { type: "string" },
@@ -53,7 +55,8 @@ if (values.help) {
 const cwd = process.cwd();
 const baseUrl = (values["base-url"] ?? process.env.BASE_URL ?? "https://twiggy-genie-ebon.vercel.app").replace(/\/$/, "");
 const datasetPath = path.resolve(cwd, values.dataset ?? "data/raw/twiggy_genie_v1/intents.json");
-const outputDir = path.resolve(cwd, values["output-dir"] ?? "artifacts/evaluation");
+const baseOutputDir = path.resolve(cwd, values["output-dir"] ?? "artifacts/evaluation");
+const outputDir = values["run-id"] ? path.join(baseOutputDir, String(values["run-id"])) : baseOutputDir;
 const limit = values.limit ? Number(values.limit) : null;
 const requestBudget = values["request-budget"] ? Number(values["request-budget"]) : null;
 const ids = values.ids ? values.ids.split(",").map((value) => Number(value.trim())).filter(Number.isInteger) : null;

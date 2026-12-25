@@ -21,8 +21,8 @@ export function redactValue(value: unknown): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (/(?:secret|password|authorization|cookie|confirmationId|approvalReference|deliveryAddress|databaseUrl|apiKey|api_key|bearer)/i.test(key) ||
-          (/token/i.test(key) && !/(?:usage|note|count)/i.test(key))) {
+      if (/(?:secret|password|authorization|cookie|confirmationId|confirmationReference|approvalReference|approvalId|approvalRef|deliveryAddress|databaseUrl|apiKey|api_key|bearer)/i.test(key) ||
+          (/token/i.test(key) && !/(?:usage|note|count|tokens)/i.test(key))) {
         out[key] = "[redacted]";
       } else {
         out[key] = redactValue(entry);

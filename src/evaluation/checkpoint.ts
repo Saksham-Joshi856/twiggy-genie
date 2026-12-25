@@ -9,6 +9,8 @@ export type Checkpoint = {
   datasetHash: string;
   executionMode: string;
   selectedIds: number[];
+  model?: string | null;
+  deploymentCommit?: string | null;
   results: Record<string, CaseResult>;
   updatedAt: string;
 };

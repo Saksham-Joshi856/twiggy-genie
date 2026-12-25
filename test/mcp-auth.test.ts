@@ -336,11 +336,11 @@ test("authenticated identity stays isolated across users and ignores client-supp
 
 const evalProfile = { city: "Bengaluru" as const, diet: "veg" as const, allergens: ["peanut"] as const, budgetPaise: 30000, deliveryAddress: "Bengaluru Gate 1", maxDeliveryMinutes: null };
 
-async function mintDelegatedEvalCredential(store: AccountStore, users: Map<string, any>, sessions: Map<string, any>) {
+async function mintDelegatedEvalCredential(store: AccountStore, users: Map<string, unknown>, sessions: Map<string, Record<string, unknown>>) {
   const pat = "pat_" + randomBytes(32).toString("base64url");
   const patHash = digest(pat);
   const evalToken = "eval_" + randomBytes(32).toString("base64url");
-  await store.evaluate(evalProfile as any, {
+  await store.evaluate(evalProfile as never, {
     kind: "EVALUATION",
     tokenHash: digest(evalToken),
     expiresAt: new Date(Date.now() + 60 * 60 * 1000)

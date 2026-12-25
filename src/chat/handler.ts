@@ -502,6 +502,7 @@ async function executeChat(deps: ChatExecutionDeps) {
     "The user's saved non-secret preferences: " + nonSecretProfile(identity) + ". " +
     "Active conversation constraints (must be preserved and forwarded to tools): " + JSON.stringify(effectiveConstraints(workingIntent, saved)) + ". " +
     lastSearchText + " " +
+    "If the user's request is too vague to identify a dish, cuisine, quantity, or constraint, ask one concise clarifying question before using tools. " +
     "When you update constraints from the user's message, include them in your final answer as a JSON object with keys \"reply\" and \"intentUpdate\". " +
     "intentUpdate may contain diet, excludedAllergens, budgetPaise, budgetMode, maxDeliveryMinutes, cuisine, dishName, minSpice, quantity, selectedRestaurantId, selectedDishId. " +
     "Omitted fields are retained; use null to clear a temporary field. Never weaken saved diet, allergens, budget or delivery limits. " +

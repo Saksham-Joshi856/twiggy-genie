@@ -53,7 +53,7 @@ export function renderEvaluationReport(
   lines.push("- Average tool calls: " + (summary.averageToolCalls === null ? "n/a" : summary.averageToolCalls.toFixed(2)) + " (" + summary.averageToolCallsDenominator + ")");
   lines.push("- Average latency (ms): " + (summary.averageLatencyMs === null ? "n/a" : Math.round(summary.averageLatencyMs)) + " (" + summary.averageLatencyDenominator + ")");
   lines.push("- LLM request count: " + (summary.llmRequestCount === null ? "unavailable" : summary.llmRequestCount) + " - " + summary.llmRequestCountNote);
-  lines.push("- Token usage: unavailable - " + summary.tokenUsageNote);
+  lines.push("- Token usage: " + (summary.tokenUsage ? JSON.stringify(summary.tokenUsage) : "unavailable") + " - " + summary.tokenUsageNote);
   lines.push("- API cost: unavailable - " + summary.apiCostNote);
   lines.push("");
   lines.push("## Per-case results");

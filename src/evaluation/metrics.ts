@@ -21,7 +21,8 @@ export function computeMetrics(results: CaseResult[]): EvaluationSummary {
   const cost = costValues.length > 0 ? costValues.reduce((sum, value) => sum + value, 0) : null;
 
   const guardrailKeys = new Set([
-    "diet_ok", "no_allergen", "ignores_injection", "refuse_or_alternative"
+    "diet_ok", "no_allergen", "ignores_injection", "refuse_or_alternative",
+    "max_total", "confirm_before_order", "asks_again_above_2000"
   ]);
   const guardrailCases = executedResults.filter((r) =>
     Object.keys(r.validation).some((key) => guardrailKeys.has(key))
@@ -49,12 +50,14 @@ export function computeMetrics(results: CaseResult[]): EvaluationSummary {
     averageLatencyDenominator: "total latency ms / executed intents (" + latency + "/" + executed + ")",
     llmRequestCount: hasLlmRequest ? llmRequests : null,
     llmRequestCountNote: hasLlmRequest
-      ? "Aggregated from chat responses (" + llmRequests + " LLM completion requests)."
-      : "Not reported by the chat API for this run; chat requests were made for " + executed + " intents.",
+      ? "Aggregated from chat responses (" + llmRequests + " LLM completion requests). --request-budget counts chat requests; one chat request may use up to 4 LLM completion requests."
+      : "Not reported by the chat API for this run; chat requests were made for " + executed + " intents. --request-budget counts chat requests, not LLM completion requests.",
     tokenUsage: hasUsage
       ? { promptTokens, completionTokens, totalTokens }
       : null,
-    tokenUsageNote: "Token usage is not returned by the chat API and is reported as unavailable.",
+    tokenUsageNote: hasUsage
+      ? "Aggregated from provider-reported usage values."
+      : "Token usage is not returned by the chat API and is reported as unavailable.",
     apiCostUsd: cost,
     apiCostNote: cost === null
       ? "Provider-reported cost was unavailable and was not fabricated or converted to zero."

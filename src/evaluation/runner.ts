@@ -304,9 +304,20 @@ export type RunEvaluationResult = {
 export async function runEvaluation(options: RunnerOptions): Promise<RunEvaluationResult> {
   const dataset = loadIntentsFromFile(options.datasetPath);
   const selected = selectCases(dataset, {
-    limit: options.limit,
+    limit: options.fixed25 ? null : options.limit,
     ids: options.fixed25 ? FIXED_25_INTENT_IDS : (options.ids ?? options.selectedIds ?? null)
   });
+
+  // When --fixed-25 is active, --ids and --limit are execution filters, not
+  // selection filters. The full 25-intent manifest must remain intact.
+  const executionIdFilter =
+    options.fixed25 && Array.isArray(options.ids) && options.ids.length > 0
+      ? new Set(options.ids)
+      : null;
+  const executionLimit =
+    options.fixed25 && typeof options.limit === "number" && options.limit > 0
+      ? options.limit
+      : null;
 
   const manifest: EvaluationManifest = {
     datasetPath: options.datasetPath,
@@ -330,16 +341,28 @@ export async function runEvaluation(options: RunnerOptions): Promise<RunEvaluati
   const cpPath = path.join(options.outputDir, "checkpoint.json");
   const datasetHash = createHash("sha256").update(readFileSync(options.datasetPath)).digest("hex");
   const executionMode = options.dryRun ? "dry-run" : "live";
-  const checkpoint = (!options.dryRun && (options.resume || !options.force)) ? await readCheckpoint(cpPath) : null;
+  const deploymentCommit = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GIT_COMMIT ?? process.env.COMMIT_SHA ?? null;
+  const model = process.env.LLM_MODEL ?? null;
+  if (!options.dryRun && !options.resume && !options.force) {
+    const existingCheckpoint = await readCheckpoint(cpPath);
+    if (existingCheckpoint) {
+      throw new Error("Existing evaluation checkpoint found at " + cpPath + ". Use --resume to continue it or --force to overwrite and destroy evidence.");
+    }
+  }
+  const checkpoint = (!options.dryRun && options.resume) ? await readCheckpoint(cpPath) : null;
   const reusable = checkpoint
     && checkpoint.baseUrl === options.baseUrl
     && checkpoint.datasetPath === options.datasetPath
     && checkpoint.datasetHash === datasetHash
     && checkpoint.executionMode === executionMode
-    && JSON.stringify(checkpoint.selectedIds) === JSON.stringify(selected.map((c) => c.id));
+    && JSON.stringify(checkpoint.selectedIds) === JSON.stringify(selected.map((c) => c.id))
+    && (checkpoint.deploymentCommit === null || checkpoint.deploymentCommit === undefined || checkpoint.deploymentCommit === deploymentCommit)
+    && (checkpoint.model === null || checkpoint.model === undefined || checkpoint.model === model);
 
   const results: CaseResult[] = [];
-  const checkpointResults: Record<string, CaseResult> = reusable ? { ...checkpoint!.results } : {};
+  const checkpointResults: Record<string, CaseResult> = reusable
+    ? Object.fromEntries(Object.entries(checkpoint!.results).map(([key, value]) => [key, { ...value, provenance: value.provenance ?? "reused_checkpoint" }]))
+    : {};
 
   let chatRequests = 0;
   let stopped = false;
@@ -352,9 +375,17 @@ export async function runEvaluation(options: RunnerOptions): Promise<RunEvaluati
       continue;
     }
 
+    const shouldExecute =
+      (!executionIdFilter || executionIdFilter.has(intent.id)) &&
+      (executionLimit === null || index < executionLimit);
+    if (!shouldExecute) {
+      results.push(notExecutedResult(intent, "Not selected for execution in this run."));
+      continue;
+    }
+
     const existing = checkpointResults[String(intent.id)];
     if (!options.force && isCompleted(existing)) {
-      results.push(existing!);
+      results.push({ ...existing!, provenance: existing!.provenance ?? "reused_checkpoint" });
       continue;
     }
 
@@ -375,9 +406,10 @@ export async function runEvaluation(options: RunnerOptions): Promise<RunEvaluati
     }
 
     const result = await executeCase(intent, options);
+    const enriched: CaseResult = { ...result, provenance: "newly_executed" };
     chatRequests += 1;
-    results.push(result);
-    checkpointResults[String(intent.id)] = result;
+    results.push(enriched);
+    checkpointResults[String(intent.id)] = enriched;
 
     if (!options.dryRun) {
       await writeCheckpoint(cpPath, {
@@ -387,6 +419,8 @@ export async function runEvaluation(options: RunnerOptions): Promise<RunEvaluati
         datasetHash,
         executionMode,
         selectedIds: selected.map((c) => c.id),
+        model,
+        deploymentCommit,
         results: checkpointResults,
         updatedAt: new Date().toISOString()
       });

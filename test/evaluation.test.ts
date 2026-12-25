@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import test from "node:test";
+import { createServer } from "node:http";
+import { runEvaluation } from "../src/evaluation/runner.ts";
 import { createSseParser } from "../src/chat/sse.ts";
 import { handleChat } from "../src/chat/handler.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -387,4 +389,114 @@ test("evaluation: arbitrary error text does not satisfy refusal validator", () =
   const intent = { id: 10, profile: { diet: "veg", allergens: ["soy"], city: "Hyderabad" }, text: "x", expect: { refuse_or_alternative: true } } as IntentCase;
   const result = validateRefuseOrAlternative(intent, observation);
   assert.equal(result.status, "failed");
+});
+
+test("evaluation: numeric token usage survives redaction", () => {
+  const value = redactValue({
+    promptTokens: 10,
+    completionTokens: 2,
+    totalTokens: 12,
+    llmRequestCount: 3,
+    costUsd: 0
+  }) as Record<string, unknown>;
+  assert.equal(value.promptTokens, 10);
+  assert.equal(value.completionTokens, 2);
+  assert.equal(value.totalTokens, 12);
+  assert.equal(value.llmRequestCount, 3);
+  assert.equal(value.costUsd, 0);
+});
+
+test("evaluation: credentials remain redacted", () => {
+  const token = "a".repeat(43);
+  const value = redactValue({
+    authorization: "Bearer secret",
+    apiKey: "sk-or-test",
+    cookie: "session=abc",
+    approvalReference: "apr_" + token,
+    confirmationId: "ord_" + token,
+    token: "eval_" + token,
+    patToken: "pat_" + token
+  }) as Record<string, unknown>;
+  assert.equal(value.authorization, "[redacted]");
+  assert.equal(value.apiKey, "[redacted]");
+  assert.equal(value.cookie, "[redacted]");
+  assert.equal(value.approvalReference, "[redacted]");
+  assert.equal(value.confirmationId, "[redacted]");
+  assert.equal(value.token, "[redacted]");
+  assert.equal(value.patToken, "[redacted]");
+});
+
+test("evaluation: fixed 25 manifest survives single-case execution and resume", async () => {
+  const dir = "artifacts/test-eval-manifest";
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  let chatCalls = 0;
+  const server = createServer((req, res) => {
+    if (req.url === "/api/eval/token" && req.method === "POST") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ token: "tok" }));
+      return;
+    }
+    if (req.url === "/api/chat" && req.method === "POST") {
+      chatCalls += 1;
+      res.setHeader("content-type", "text/event-stream");
+      res.write('event: conversation_started\ndata: {"type":"conversation_started","conversationId":"c1","executionId":"e1","sequence":1}\n\n');
+      res.write('event: assistant_completed\ndata: {"type":"assistant_completed","reply":"Done","executionId":"e1","sequence":2}\n\n');
+      res.write('event: done\ndata: {"type":"done","result":{"conversationId":"c1","reply":"Done","model":"test","constraints":{},"toolResults":[],"clarification":null,"cart":null,"preview":null,"order":null,"llmRequestCount":1,"llmUsage":{"promptTokens":1,"completionTokens":1,"totalTokens":2,"costUsd":null}},"executionId":"e1","sequence":3}\n\n');
+      res.end();
+      return;
+    }
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const datasetPath = defaultDatasetPath();
+  try {
+    const first = await runEvaluation({
+      baseUrl,
+      datasetPath,
+      outputDir: dir,
+      dryRun: false,
+      limit: null,
+      resume: false,
+      force: false,
+      ids: [1],
+      requestBudget: 1,
+      fixed25: true,
+      pacingMs: 0,
+      timeoutMs: 5000,
+      verbose: false
+    });
+    assert.equal(first.manifest.selectedIds.length, 25);
+    assert.equal(first.results.length, 25);
+    assert.equal(first.results.filter((r) => r.finalStatus !== "not_executed").length, 1);
+    assert.equal(first.results.filter((r) => r.finalStatus === "not_executed").length, 24);
+    assert.equal(chatCalls, 1);
+
+    const second = await runEvaluation({
+      baseUrl,
+      datasetPath,
+      outputDir: dir,
+      dryRun: false,
+      limit: null,
+      resume: true,
+      force: false,
+      ids: [1],
+      requestBudget: 0,
+      fixed25: true,
+      pacingMs: 0,
+      timeoutMs: 5000,
+      verbose: false
+    });
+    assert.equal(second.manifest.selectedIds.length, 25);
+    assert.equal(chatCalls, 1);
+    const completed = second.results.find((r) => r.intentId === 1);
+    assert.ok(completed);
+    assert.notEqual(completed!.finalStatus, "not_executed");
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
