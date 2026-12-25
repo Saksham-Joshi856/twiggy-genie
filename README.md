@@ -54,6 +54,7 @@ and press **Search dishes**. Only the ₹272 dosa from Sweet Corner 85 remains.
 | `npm run lint` | Check source and tests with ESLint |
 | `npm test` | Run offline unit, mapping and handler tests without the dataset |
 | `npm run test:data` | Check the rules and injected search handler against the official v1 files offline |
+| `npm run eval` | Run the Phase 5 intent evaluation. Defaults to a live run against `BASE_URL` or the production URL; `-- --dry-run` validates the 40 supplied intents and writes artifacts without network or LLM requests |
 | `npm run demo` | Run the synthetic cart example |
 | `npm run mcp:smoke` | Verify the MCP endpoint with the official SDK (non-ordering by default; `-- --full-lifecycle` opts in to simulated order mutations) |
 | `npm run llm:smoke` | Run synthetic live checks for the configured LLM provider: connectivity, basic reply, native tool calling, JSON arguments, multi-turn, tool-result continuation and streaming |
@@ -1962,7 +1963,7 @@ development-database check; production MCP verification has not happened.
 | M3 MCP server | Eight named tools, typed schemas, per-user auth, valid unexpired confirmation ID | `src/mcp/*`, `src/app/mcp/route.ts` | `test/mcp-protocol.test.ts`, `test/mcp-tools.test.ts`, `test/mcp-cart-tools.test.ts`, `test/mcp-checkout-tools.test.ts`, `test/mcp-order-tools.test.ts`, `test/mcp-e2e.test.ts` | Implemented; offline tested | Locally verified for tool list, auth rejection, lifecycle, replay, limits | Pending | Real external client demo (MCP Inspector/Claude/Cursor) and live deployment pending |
 | M4 Genie chat | Natural-language multi-turn ordering, clarification, visible preview and explicit approval | Not implemented | None | Pending | Pending | Pending | Whole Genie chat flow, LLM provider, streaming, confirmation UI remain future work |
 | M5 Code guardrails | Diet/allergen rules in code, ₹2,000 approval, ignore catalogue instructions | `src/commerce/food.ts`, `quote.ts`, `cart.ts`, `checkout.ts`, `catalogue.ts`, `src/mcp/tools.ts` | `test/food.test.ts`, `test/search.test.ts`, `test/checkout.test.ts`, `test/mcp-checkout-tools.test.ts`, `test/mcp-e2e.test.ts` | Implemented; offline tested | Partial: approval rejection, budget limits and isolation verified at runtime; bypass/injection suites offline only | Pending | Genie must pass temporary constraints to `add_to_cart`; application approval gate and untrusted tool-output handling required before chat |
-| M6 Evals | At least 25 supplied intents end to end with honest metrics | Not implemented | None | Pending | Pending | Pending | Phase 3.8/Genie evaluation work |
+| M6 Evals | At least 25 supplied intents end to end with honest metrics | `src/evaluation/*.ts`, `scripts/eval.ts`, `test/evaluation.test.ts` | `test/evaluation.test.ts` | Runner implemented; offline tests pass; live run pending hosted `/api/chat` | Pending | Pending | 40 supplied intents; deterministic selection; dry-run writes artifacts; live run needs hosted chat/MCP and quota |
 
 Additional Phase 3.7 cross-cutting checks: error contract (text-only, SDK
 probe), request/resource limits (64 KiB body, 100 input elements, Zod bounds),
@@ -2114,7 +2115,7 @@ orders untouched.
 | M3 MCP server | Implemented; live non-ordering verification passed for eight tools, schemas, auth, 64 KiB/100-element limits; interactive Inspector/external client pending |
 | M4 Genie chat | Not implemented; handover in `ARCHITECTURE.md` |
 | M5 Code guardrails | Implemented and offline tested; live spoofed-field and schema limit checks passed; application approval gate pending with Genie |
-| M6 Evals | Not implemented; pending Genie chat |
+| M6 Evals | Runner implemented; live end-to-end run pending hosted chat/MCP and approval |
 
 **Dependency advisory.** `npm audit --omit=dev` still exits 1 with two high
 entries for `GHSA-f763-mv98-7rv9` (`mysql2 <= 3.24.6`) through the Prisma CLI

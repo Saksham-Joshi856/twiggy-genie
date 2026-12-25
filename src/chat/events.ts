@@ -10,6 +10,13 @@ export type ChatDoneResult = {
   cart: SafeCart | null;
   preview: SafePreview | null;
   order: SafeOrder | null;
+  llmRequestCount?: number;
+  llmUsage?: {
+    promptTokens: number | null;
+    completionTokens: number | null;
+    totalTokens: number | null;
+    costUsd: number | null;
+  } | null;
 };
 
 export type ChatEventPayload =

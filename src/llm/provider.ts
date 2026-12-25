@@ -55,6 +55,7 @@ export type LlmUsage = {
   promptTokens: number | null;
   completionTokens: number | null;
   totalTokens: number | null;
+  cost: number | null;
 };
 
 export type LlmCompletion = {
@@ -291,7 +292,8 @@ function parseUsage(value: unknown): LlmUsage | null {
   return {
     promptTokens: numberOrNull(value.prompt_tokens),
     completionTokens: numberOrNull(value.completion_tokens),
-    totalTokens: numberOrNull(value.total_tokens)
+    totalTokens: numberOrNull(value.total_tokens),
+    cost: numberOrNull(value.cost)
   };
 }
 

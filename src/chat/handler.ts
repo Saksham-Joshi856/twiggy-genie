@@ -524,6 +524,13 @@ async function executeChat(deps: ChatExecutionDeps) {
   const deadline = now() + REQUEST_DEADLINE_MS;
   let rawFinalContent: string | null = null;
   let finalDeltaChunks: string[] = [];
+  let llmRequestCount = 0;
+  let usagePromptTokens = 0;
+  let usageCompletionTokens = 0;
+  let usageTotalTokens = 0;
+  let usageCostUsd = 0;
+  let hasUsage = false;
+  let hasCost = false;
 
   emit({ type: "conversation_started", conversationId: conversation.id });
 
@@ -709,6 +716,17 @@ async function executeChat(deps: ChatExecutionDeps) {
         });
       }
       finalModel = completion.model;
+      llmRequestCount += 1;
+      if (completion.usage) {
+        hasUsage = true;
+        if (completion.usage.promptTokens !== null) usagePromptTokens += completion.usage.promptTokens;
+        if (completion.usage.completionTokens !== null) usageCompletionTokens += completion.usage.completionTokens;
+        if (completion.usage.totalTokens !== null) usageTotalTokens += completion.usage.totalTokens;
+        if (completion.usage.cost !== null) {
+          hasCost = true;
+          usageCostUsd += completion.usage.cost;
+        }
+      }
 
       if (completion.toolCalls.length === 0) {
         rawFinalContent = completion.content ?? "";
@@ -1173,7 +1191,16 @@ async function executeChat(deps: ChatExecutionDeps) {
       cart: latestCart ? safeCart(latestCart) : null,
       preview: previewOut,
       order: orderOut,
-      events: emitter.events
+      events: emitter.events,
+      llmRequestCount,
+      llmUsage: hasUsage
+        ? {
+            promptTokens: usagePromptTokens,
+            completionTokens: usageCompletionTokens,
+            totalTokens: usageTotalTokens,
+            costUsd: hasCost ? usageCostUsd : null
+          }
+        : null
     }
   };
 }
@@ -1221,7 +1248,9 @@ function createSseResponse(request: Request, setup: ChatSetup, cleanup: () => Pr
                 clarification: execution.body.clarification,
                 cart: execution.body.cart,
                 preview: execution.body.preview,
-                order: execution.body.order
+                order: execution.body.order,
+                llmRequestCount: execution.body.llmRequestCount,
+                llmUsage: execution.body.llmUsage
               }
             });
           }

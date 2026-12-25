@@ -233,7 +233,7 @@ test("completion parsing extracts content, tool calls, identifiers, arguments an
   assert.equal(parsed.content, " ready ");
   assert.deepEqual(parsed.toolCalls, []);
   assert.equal(parsed.finishReason, "stop");
-  assert.deepEqual(parsed.usage, { promptTokens: 10, completionTokens: 5, totalTokens: 15 });
+  assert.deepEqual(parsed.usage, { promptTokens: 10, completionTokens: 5, totalTokens: 15, cost: null });
 
   const withTool = parseChatCompletion(completionBody({
     content: null,

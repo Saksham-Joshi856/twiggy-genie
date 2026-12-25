@@ -23,6 +23,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
+    "eval": "tsx scripts/eval.ts",
+    "eval:auth": "tsx scripts/eval-auth-smoke.ts",
     "test": "node --test \"test/*.test.ts\"",
     "demo": "node examples/lunch.ts",
     "mcp:smoke": "node scripts/mcp-smoke.ts",

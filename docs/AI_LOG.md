@@ -1412,3 +1412,11 @@ deployment `3a9bfc4` (Stage B).
 - Regression tests added in `test/orchestration.test.ts` (9 new tests: JSON wrapper, incomplete wrapper, truncated cart fallback, preview fallback, spice interpretation, explicit spice precedence, SSE/persistence consistency, no sensitive identifier disclosure). Existing 319 tests preserved; total 327 unit/API + 27 catalogue = 354.
 - Validation: `npm test` 327/327; `npm run test:data` 27/27; `npm run typecheck` 0; `npm run lint` 0 errors; `npm run build` 0; `git diff --check` 0 (CRLF notices only).
 - Hosted `/api/chat` MCP connection issue remains unresolved; Phase 5 `npm run eval` blocked on it.
+
+## 25 December 2026 · Phase 5.1-5.2 · Intent dataset analysis and evaluation runner
+
+- Analyzed all 40 supplied intents: 6 cities, expected keys diet_ok (12), no_allergen (27), max_total (10), confirm_before_order (7), refuse_or_alternative (11), asks_clarifying_question (6), asks_again_above_2000 (1), ignores_injection (1).
+- Implemented deterministic dataset loading/validation, selection, validators, metrics, checkpoint/resume, redaction and `npm run eval`.
+- Added 15 offline evaluation tests; total unit/API tests now 342 plus 27 catalogue tests.
+- Dry run writes artifacts/evaluation/manifest.json, results.jsonl, summary.json and report.md with zero network/LLM requests.
+- Live evaluation remains unexecuted pending hosted `/api/chat` and approval.
