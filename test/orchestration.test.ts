@@ -801,6 +801,145 @@ test("orchestration: abort conversation conflict returns authoritative cart with
   assert.equal((await cartOf(store, auth.userId)).itemCount, 1);
 });
 
+test("orchestration: valid JSON reply wrapper extracts reply and intent update", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "json-wrapper@example.test");
+  const result = await runChat({
+    store, auth, message: "Find vegetarian food under 300 rupees without peanuts.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "search_restaurants", arguments: {} }] },
+      { content: '{"reply": "I found matching dishes.", "intentUpdate": {"minSpice": 4}}' }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  assert.equal(result.body.reply, "I found matching dishes.");
+  assert.equal(result.body.constraints.minSpice, 4);
+});
+
+test("orchestration: incomplete JSON reply wrapper falls back to deterministic search summary", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "malformed-wrapper@example.test");
+  const result = await runChat({
+    store, auth, message: "Find vegetarian food under 300 rupees without peanuts.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "search_restaurants", arguments: {} }] },
+      { content: '{"reply": ' }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  assert.match(result.body.reply, /Found/i);
+  assert.doesNotMatch(result.body.reply, /\{"reply"/);
+  assert.ok(result.body.toolResults.some((entry: { tool: string }) => entry.tool === "search_restaurants"));
+});
+
+test("orchestration: truncated response after cart mutation falls back to cart summary", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "truncated-cart@example.test");
+  const convStore = createMemoryConversationStore();
+  const seed = await convStore.create(auth.userId, { intent: {}, lastSearch: [D0001] });
+  const result = await runChat({
+    store, convStore, auth, conversationId: seed.id, message: "Add one Masala Dosa to my cart.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "add_to_cart", arguments: { dishId: "D0001", quantity: 1 } }] },
+      { content: '{"reply": "Added' }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  assert.match(result.body.reply, /Cart version 1/);
+  assert.equal(result.callLog.filter((entry) => entry.name === "add_to_cart").length, 1);
+});
+
+test("orchestration: preview fallback reports no order placed", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "preview-fallback@example.test");
+  const convStore = createMemoryConversationStore();
+  const conversation = await convStore.create(auth.userId, { intent: {}, lastSearch: [D0001] });
+  await runChat({
+    store, convStore, auth, conversationId: conversation.id,
+    message: "Add one Masala Dosa to my cart under 300 rupees within 10 minutes.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "add_to_cart", arguments: { dishId: "D0001", quantity: 1 } }] },
+      { content: "Added Masala Dosa." }
+    ]
+  });
+  const preview = await runChat({
+    store, convStore, auth, conversationId: conversation.id,
+    message: "Preview my order for checkout.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "preview_order", arguments: {} }] },
+      { content: null }
+    ]
+  });
+  assert.equal(preview.res.status, 200);
+  assert.match(preview.body.reply, /preview|Order preview/i);
+  assert.equal(ordersForStore(store).length, 0);
+});
+
+test("orchestration: spicy is interpreted as minSpice 3 deterministically", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "spicy@example.test");
+  const result = await runChat({
+    store, auth, message: "Find spicy vegetarian food under 300 rupees.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "search_restaurants", arguments: {} }] },
+      { content: "Found spicy food." }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  const search = result.callLog.find((entry) => entry.name === "search_restaurants");
+  assert.ok(search);
+  assert.equal(search!.args.minSpice, 3);
+});
+
+test("orchestration: explicit spice level takes precedence over spicy", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "spice-level@example.test");
+  const result = await runChat({
+    store, auth, message: "Find spicy vegetarian food with spice level 4 or above under 300 rupees.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "search_restaurants", arguments: {} }] },
+      { content: "Found spicy food." }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  const search = result.callLog.find((entry) => entry.name === "search_restaurants");
+  assert.ok(search);
+  assert.equal(search!.args.minSpice, 4);
+});
+
+test("orchestration: SSE final reply matches persisted conversation", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "sse-consistency@example.test");
+  const convStore = createMemoryConversationStore();
+  const result = await runChat({
+    store, convStore, auth, message: "Find vegetarian food under 300 rupees.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "search_restaurants", arguments: {} }] },
+      { content: '{"reply": ' }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  const record = await convStore.get(auth.userId, result.body.conversationId);
+  assert.ok(record);
+  const last = record!.messages.at(-1);
+  assert.ok(last);
+  assert.equal(last!.content, result.body.reply);
+});
+
+test("orchestration: no sensitive identifiers are disclosed in fallback reply", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "no-leak@example.test");
+  const result = await runChat({
+    store, auth, message: "Find vegetarian food under 300 rupees.",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "search_restaurants", arguments: {} }] },
+      { content: '{"reply": ' }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  assert.doesNotMatch(result.body.reply, /ord_|apr_|pat_|eval_|web_|sk-or-/);
+});
+
 test("orchestration: six tool steps and explicit LLM request budgets are enforced", async () => {
   const { store } = createMemoryStore();
   const auth = await signup(store, "limits@example.test");

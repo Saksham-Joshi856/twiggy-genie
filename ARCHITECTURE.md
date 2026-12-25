@@ -1348,3 +1348,8 @@ Phase 4.7 adds the browser client over the existing Phase 4.5/4.6 contracts. It 
 - Added safe server-side MCP diagnostics in `src/mcp/client.ts` (`classifyMcpError`, console.error JSON with stage, hostname, pathname, duration, classification, httpStatus, sanitized message) and in `src/approvals/service.ts` `withMcp`.
 - Root cause of hosted `502 MCP_CONNECTION_FAILED` remains unproven locally; local `/api/chat` connects to hosted MCP successfully. Likely Vercel Production `MCP_SERVER_URL` misconfiguration (loopback) or Vercel-internal redirect/protection. Manual log retrieval required.
 - Placeholder filter fix preserved.
+
+## Phase 4.8D update (2026-12-25)
+- Final reply validation added in `src/chat/handler.ts`: `parseIntentUpdateFromContent` now returns a `usable` flag. Empty, whitespace-only, truncated (`{"reply": `) or invalid structured replies are unusable. When unusable and a successful tool result exists, `deterministicFallback` replaces the reply with a summary from validated tool data (`searchSummaryText`, `cartSummaryText`, `previewLlmText`, `orderSummaryText`, `menuSummaryText`). No LLM retry and no mutation retry.
+- SSE and persistence use the same validated `reply` for `assistant_completed`, `done`, and the persisted assistant message.
+- Spice interpretation added to `extractMessageIntent` in `src/chat/orchestration.ts`: qualitative phrases map to minSpice (mildly spicy 1, medium spicy 2, spicy 3, very spicy 4, extremely spicy 5); explicit numeric spice requirements take precedence. `applyIntentToArgs` keeps the stricter (max) value.

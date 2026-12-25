@@ -244,6 +244,28 @@ export function extractMessageIntent(message: string, saved: SavedProfileSnapsho
   const allergens = extractAllergens(message);
   if (allergens.length > 0) update.excludedAllergens = allergens;
 
+  // Deterministic spice interpretation. Explicit numbers take precedence over
+  // qualitative words; the value is clamped to the supported 0-5 range.
+  const spiceNumber =
+    /\bspice(?:\s*(?:level|rating))?\s*(?:of|:|=)?\s*(\d)(?:\s*\/\s*5)?\b/i.exec(message) ??
+    /\b(?:level|rating)\s*(?:of|:|=)?\s*(\d)\s*(?:\/\s*5)?\s*spice\b/i.exec(message) ??
+    /\bspic(?:y|iness)\s*(\d)\b/i.exec(message) ??
+    /\bheat\s*(?:level)?\s*(?:of|:|=)?\s*(\d)\b/i.exec(message);
+  if (spiceNumber) {
+    const value = Number(spiceNumber[1]);
+    if (Number.isInteger(value) && value >= 0 && value <= 5) update.minSpice = value;
+  } else if (/extremely\s+spicy/i.test(message)) {
+    update.minSpice = 5;
+  } else if (/very\s+spicy/i.test(message)) {
+    update.minSpice = 4;
+  } else if (/medium\s+spicy/i.test(message)) {
+    update.minSpice = 2;
+  } else if (/mildly\s+spicy|mild\s+spicy/i.test(message)) {
+    update.minSpice = 1;
+  } else if (/\bspicy\b/i.test(message)) {
+    update.minSpice = 3;
+  }
+
   if (Object.keys(update).length === 0) return null;
   const validation = validateIntentUpdate(update, saved);
   return validation.ok ? validation.intent : null;

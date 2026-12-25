@@ -2691,3 +2691,10 @@ Because hosted `POST /api/chat` still returned `502 MCP_CONNECTION_FAILED` pre-L
 - Added safe server-side MCP connection diagnostics; no secrets logged or exposed.
 - Hosted `POST /api/chat` still returns `502 MCP_CONNECTION_FAILED` pre-LLM; root cause requires Vercel Production runtime logs.
 - See `docs/AI_LOG.md` for manual log retrieval and correction steps.
+
+## Phase 4.8D update (2026-12-25)
+- Hosted search verified: "Find spicy vegetarian food under Rs. 300." returned 18 eligible restaurants and 140 eligible dishes; 10 cards shown. Multi-turn follow-up "Make it spice level 4 or above and deliver within 25 minutes. Keep all my previous restrictions." returned 1 restaurant and 1 dish: Sweet Corner 85, Mysore Masala Dosa (Regular), D2114, Rs. 272, 20 min ETA, spice 4/5, vegetarian, no declared allergens.
+- Confirmed response defect: after the second search the assistant text was the incomplete JSON-like fragment `{"reply": "`. Recommendation cards and applied constraints were correct.
+- Correction: final assistant replies are now validated. Usable plain text and complete JSON wrappers (`{"reply": "...", "intentUpdate": {...}}`) are accepted. Empty, whitespace-only, truncated or invalid structured replies fall back to a deterministic natural-language summary built from validated tool results. No extra LLM call and no mutation retry occurs on fallback. With no successful tool result, the request returns `EMPTY_RESPONSE` (502).
+- Spice interpretation: "spicy" now maps deterministically to `minSpice: 3`; "mildly spicy" 1, "medium spicy" 2, "very spicy" 4, "extremely spicy" 5. Explicit numeric spice requirements (for example "spice level 4") take precedence.
+- Hosted `/api/chat` MCP connection issue remains unresolved; Phase 5 `npm run eval` is still blocked on it.

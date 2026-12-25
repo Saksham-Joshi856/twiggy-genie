@@ -1402,3 +1402,13 @@ deployment `3a9bfc4` (Stage B).
 - Retrieve Vercel Production runtime logs (instructions below) to confirm classification.
 - Correct `MCP_SERVER_URL` in Vercel Production to `https://twiggy-genie-ebon.vercel.app/mcp` if logs show connection refused/redirect.
 - Redeploy and test hosted `/api/chat`.
+
+## 25 December 2026 · Phase 4.8D · Final Genie response remediation
+
+- Investigated the response path from OpenRouter streaming through provider parser, orchestration, persistence and SSE. Confirmed the defect: the model returned the incomplete JSON-like fragment `{"reply": ` as its final assistant text, which was persisted and emitted unchanged.
+- Implemented the smallest safe correction in `src/chat/handler.ts`: final replies are validated for usability; empty, whitespace-only, truncated JSON wrappers and invalid structured replies fall back to `deterministicFallback` built from validated tool results. No extra LLM call and no mutation retry. Without a successful tool result, the request returns `EMPTY_RESPONSE` (502).
+- Preserved plain-text replies and complete JSON wrappers (`{"reply": "...", "intentUpdate": {...}}`), including fenced JSON and embedded JSON.
+- Added deterministic spice interpretation in `src/chat/orchestration.ts` (`extractMessageIntent`): mildly spicy 1, medium spicy 2, spicy 3, very spicy 4, extremely spicy 5, with explicit numeric requirements taking precedence.
+- Regression tests added in `test/orchestration.test.ts` (9 new tests: JSON wrapper, incomplete wrapper, truncated cart fallback, preview fallback, spice interpretation, explicit spice precedence, SSE/persistence consistency, no sensitive identifier disclosure). Existing 319 tests preserved; total 327 unit/API + 27 catalogue = 354.
+- Validation: `npm test` 327/327; `npm run test:data` 27/27; `npm run typecheck` 0; `npm run lint` 0 errors; `npm run build` 0; `git diff --check` 0 (CRLF notices only).
+- Hosted `/api/chat` MCP connection issue remains unresolved; Phase 5 `npm run eval` blocked on it.

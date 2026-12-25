@@ -282,41 +282,102 @@ function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-function parseIntentUpdateFromContent(content: string): { reply: string; update: unknown } {
-  let text = content;
+function hasWrapperKey(obj: Record<string, unknown>): boolean {
+  return "reply" in obj || "intentUpdate" in obj || "intent" in obj;
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function parseIntentUpdateFromContent(content: string): { reply: string; update: unknown; usable: boolean } {
+  const trimmed = content.trim();
+  if (trimmed.length === 0) {
+    return { reply: "", update: undefined, usable: false };
+  }
+
+  // Fenced JSON block.
   const fenced = /```json\s*([\s\S]*?)```/i.exec(content);
   if (fenced) {
-    text = fenced[1].trim();
+    const candidate = fenced[1].trim();
     const remainder = content.replace(fenced[0], "").trim();
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const reply = typeof (parsed as Record<string, unknown>).reply === "string"
-          ? (parsed as Record<string, unknown>).reply as string
-          : remainder;
-        return { reply: reply || remainder || content, update: (parsed as Record<string, unknown>).intentUpdate ?? (parsed as Record<string, unknown>).intent };
-      }
-    } catch {
-      // fall through
+    const obj = parseJsonObject(candidate);
+    if (obj && hasWrapperKey(obj)) {
+      const reply = typeof obj.reply === "string"
+        ? obj.reply
+        : (remainder || content);
+      return {
+        reply: reply || remainder || content,
+        update: obj.intentUpdate ?? obj.intent,
+        usable: typeof obj.reply === "string" || !("reply" in obj)
+      };
+    }
+    if (obj) {
+      // Valid JSON object without wrapper keys: keep the original text.
+      return { reply: content, update: undefined, usable: true };
+    }
+    // Invalid fenced JSON that looks like a wrapper attempt.
+    if (/(?:"reply"|"intentUpdate"|"intent")/.test(candidate)) {
+      return { reply: "", update: undefined, usable: false };
     }
   }
+
+  const startsBrace = trimmed.startsWith("{");
+  const endsBrace = trimmed.endsWith("}");
+
+  // Complete JSON object spanning the whole response.
+  if (startsBrace && endsBrace) {
+    const obj = parseJsonObject(trimmed);
+    if (obj) {
+      if (hasWrapperKey(obj)) {
+        return {
+          reply: typeof obj.reply === "string" ? obj.reply : content,
+          update: obj.intentUpdate ?? obj.intent,
+          usable: typeof obj.reply === "string" || !("reply" in obj)
+        };
+      }
+      return { reply: content, update: undefined, usable: true };
+    }
+    // Invalid JSON object that looks like a wrapper attempt.
+    if (/(?:"reply"|"intentUpdate"|"intent")/.test(trimmed)) {
+      return { reply: "", update: undefined, usable: false };
+    }
+    return { reply: content, update: undefined, usable: true };
+  }
+
+  // Truncated wrapper: opens an object but never closes it.
+  if (startsBrace && !endsBrace && /(?:"reply"|"intentUpdate"|"intent")/.test(trimmed)) {
+    return { reply: "", update: undefined, usable: false };
+  }
+
+  // Embedded JSON object (original behavior), only when it parses and has wrapper keys.
   const start = content.indexOf("{");
   const end = content.lastIndexOf("}");
   if (start >= 0 && end > start) {
     const candidate = content.slice(start, end + 1);
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && ("intentUpdate" in parsed || "intent" in parsed || "reply" in parsed)) {
-        const reply = typeof (parsed as Record<string, unknown>).reply === "string"
-          ? (parsed as Record<string, unknown>).reply as string
-          : content.replace(candidate, "").trim();
-        return { reply: reply || content, update: (parsed as Record<string, unknown>).intentUpdate ?? (parsed as Record<string, unknown>).intent };
-      }
-    } catch {
-      // ignore
+    const obj = parseJsonObject(candidate);
+    if (obj && hasWrapperKey(obj)) {
+      const reply = typeof obj.reply === "string"
+        ? obj.reply
+        : content.replace(candidate, "").trim();
+      return {
+        reply: reply || content,
+        update: obj.intentUpdate ?? obj.intent,
+        usable: typeof obj.reply === "string" || !("reply" in obj)
+      };
     }
   }
-  return { reply: content, update: undefined };
+
+  // Plain text.
+  return { reply: content, update: undefined, usable: true };
 }
 
 function chunkText(text: string, size: number): string[] {
@@ -1031,7 +1092,8 @@ async function executeChat(deps: ChatExecutionDeps) {
     throw err;
   }
 
-  if (!finalReply || finalReply.trim().length === 0) {
+  const initialParse = parseIntentUpdateFromContent(finalReply);
+  if (finalReply.trim().length === 0 || !initialParse.usable) {
     const fallback = deterministicFallback(lastSuccessful);
     if (fallback) {
       finalReply = fallback;
