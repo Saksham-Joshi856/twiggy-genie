@@ -31,6 +31,57 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Classify an MCP transport error without exposing credentials or raw request
+// details. Returns only safe, low-cardinality fields suitable for server logs.
+export type McpErrorClassification = {
+  classification: "timeout" | "aborted" | "http" | "redirect" | "auth" | "dns" | "tls" | "network" | "unknown";
+  httpStatus?: number;
+  message: string;
+};
+
+export function classifyMcpError(error: unknown): McpErrorClassification {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  // Redact any bearer tokens or pat_/eval_/web_ credentials that could appear.
+  const message = rawMessage
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\b(?:pat|eval|web)_[\w-]{43}\b/g, "[redacted]")
+    .slice(0, 300);
+  const name = error instanceof Error ? error.name : "";
+
+  // Timeout: AbortSignal.timeout throws a TimeoutError (DOMException name).
+  if (name === "TimeoutError" || /timeout/i.test(rawMessage)) {
+    return { classification: "timeout", message };
+  }
+  if (name === "AbortError" || /aborted/i.test(rawMessage)) {
+    return { classification: "aborted", message };
+  }
+  // StreamableHTTPError carries an HTTP status in `.code`.
+  const code = (error as { code?: unknown })?.code;
+  if (typeof code === "number" && code >= 100 && code <= 599) {
+    if (code === 401 || code === 403) {
+      return { classification: "auth", httpStatus: code, message };
+    }
+    if (code >= 300 && code <= 399) {
+      return { classification: "redirect", httpStatus: code, message };
+    }
+    return { classification: "http", httpStatus: code, message };
+  }
+  // Redirects surfaced as TypeError from redirect:'error'.
+  if (/redirect/i.test(rawMessage)) {
+    return { classification: "redirect", message };
+  }
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|getaddrinfo|DNS/i.test(rawMessage)) {
+    return { classification: "dns", message };
+  }
+  if (/certificate|TLS|SSL|UNABLE_TO_VERIFY/i.test(rawMessage)) {
+    return { classification: "tls", message };
+  }
+  if (/fetch failed|ECONNRESET|ETIMEDOUT|socket|network/i.test(rawMessage)) {
+    return { classification: "network", message };
+  }
+  return { classification: "unknown", message };
+}
+
 export function resolveMcpServerUrl(raw: string | URL | undefined, env?: Record<string, string | undefined>): URL {
   const source = raw ?? env?.MCP_SERVER_URL;
   const value = typeof source === "string" ? source.trim() : source?.href;
@@ -102,17 +153,31 @@ export function createMcpClient(options: {
   let closed = false;
   return {
     connect: async (signal) => {
+      const startedAt = Date.now();
       try {
         await client.connect(transport, { timeout: timeoutMs, ...(signal ? { signal } : {}) });
       } catch (error) {
-        const message = error instanceof Error ? error.message : "unknown error";
-        if (/401|unauthorized|invalid token/i.test(message)) {
+        const classification = classifyMcpError(error);
+        // Server-side only: never include tokens or raw headers. Vercel captures console.
+        console.error(JSON.stringify({
+          event: "mcp_connect_failed",
+          stage: "connect",
+          hostname: url.hostname,
+          pathname: url.pathname,
+          durationMs: Date.now() - startedAt,
+          classification: classification.classification,
+          httpStatus: classification.httpStatus ?? null,
+          message: classification.message
+        }));
+        const rawMessage = error instanceof Error ? error.message : "unknown error";
+        if (/401|unauthorized|invalid token/i.test(rawMessage) || classification.classification === "auth") {
           throw new McpClientError("MCP_AUTH_FAILED", "MCP authentication failed for the delegated credential.");
         }
         throw new McpClientError("MCP_CONNECTION_FAILED", "Could not connect to the MCP server.");
       }
     },
     listTools: async (signal) => {
+      const startedAt = Date.now();
       try {
         const result = await client.listTools(undefined, { timeout: timeoutMs, ...(signal ? { signal } : {}) });
         return result.tools.map((tool) => ({
@@ -121,6 +186,17 @@ export function createMcpClient(options: {
           inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>
         }));
       } catch (error) {
+        const classification = classifyMcpError(error);
+        console.error(JSON.stringify({
+          event: "mcp_list_tools_failed",
+          stage: "list_tools",
+          hostname: url.hostname,
+          pathname: url.pathname,
+          durationMs: Date.now() - startedAt,
+          classification: classification.classification,
+          httpStatus: classification.httpStatus ?? null,
+          message: classification.message
+        }));
         const message = error instanceof Error ? error.message : "unknown error";
         throw new McpClientError("MCP_TOOL_DISCOVERY_FAILED", "MCP tool discovery failed: " + message.slice(0, 200));
       }

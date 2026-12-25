@@ -2505,6 +2505,21 @@ Keep local credentials in `.env` and raw data under `data/raw/`.
   `git diff --check` passed locally; `npm audit --omit=dev` still exits 1 with
   the known advisory. No Genie chat, commerce execution, commit or deploy was
   performed; human review and Phase 4.2 remain pending.
+- 25 Dec 2026 — Antigravity ran Phase 4.8 (Stage A & Stage B) deployment
+  readiness and live verification on `https://twiggy-genie-ebon.vercel.app`
+  (`3a9bfc4`, after adding explicit `maxDuration` exports in `src/app/api/chat/route.ts`,
+  `src/app/api/chat/approve/route.ts`, `src/app/api/chat/cancel/route.ts` and
+  `src/app/mcp/route.ts`). Production Neon `ep-old-block-bie1ysgu/neondb`
+  passed connectivity with all 8 migrations applied. Non-ordering `smoke.ts`,
+  `npm run mcp:smoke`, official `@modelcontextprotocol/inspector --cli`
+  (`tools/list --strict` and `search_restaurants`), `pat_` bearer `/mcp`
+  access, and a full Part C high-value `> ₹2,000` MCP double-approval,
+  tracking and cancellation flow (`D2110`, `₹2,046.00`, `PLACED → ACCEPTED → CANCELLED`
+  at `10×` speed, idempotent replays) all passed live. `POST /api/chat` on
+  production failed pre-LLM with HTTP `502 MCP_CONNECTION_FAILED` (confirming a
+  Vercel `MCP_SERVER_URL` / server-to-`/mcp` connectivity defect; 0 OpenRouter
+  requests consumed). Live 1280px/800px/390px Chrome browser checks were blocked
+  by missing `DevToolsActivePort`, and `npm run eval` (Phase 5) remains pending.
 
 ## Controlled Genie tool orchestration (Phase 4.4)
 
@@ -2626,3 +2641,53 @@ Freebuff implemented Phase 4.7 from baseline `98beed5` (Phase 4.6). The focused 
 - **Local runtime and browser verification.** A mocked streaming LLM on `127.0.0.1:3199`, a Next dev server on port `3118` with `ORDER_SIMULATION_SPEED=1`, the real local MCP endpoint and the development Neon branch were used. Live OpenRouter requests: 0. In the in-app browser at its default 800px CSS viewport: a newly signed-up local account loaded `/genie`; the starter prompt rendered 9 real recommendation cards and safe tool summaries; `Add 1 of D2107` updated the shared cart to 1 x Rava Upma (INR 272.00); preview showed no order; single approval placed one simulated order, showed its actual receipt and emptied the cart; Track order opened the existing tracking dialog; chat `Track order` showed the real status; cancellation request created a card without cancelling, and explicit approval then showed server-confirmed `Cancelled`; the high-value flow with 8 x Rava Upma (INR 2,176.00) showed two required approvals, the first click produced only the separate second-approval card with zero receipts and an unchanged cart, and the second click placed one order and emptied the cart. The compact header `Genie` entry appeared when the main nav was hidden and navigated to `/genie` without horizontal overflow. No `apr_`, `pat_`, confirmation, second-approval, idempotency or raw order-token values were found in the rendered body. The 390px layout was checked by CSS review in this run, not by live device emulation.
 - **Commands run after the final edit.** `npm test` 318/318 passed (exit 0); `npm run test:data` 27/27 passed (exit 0); `npm run typecheck` exit 0; `npm run lint` exit 0; `npm run build` exit 0 with `/genie` statically built; `git diff --check` exit 0 (CRLF notices only); `git status --short` shows only intended Phase 4.7 files. `npm audit --omit=dev` exits 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); `npm audit fix --force` was not run.
 - **Local side effects and remaining limits.** The browser flow created one `phase47-ui-*@example.test` development account and two simulated orders (one CANCELLED, one PLACED); both orders were placed through the real approval path and the shared cart ended empty. The cancelled order did not restore the cart. No production database, hosted deployment or live OpenRouter call was used. The 390px mobile layout still needs a real device/emulator pass before deployment, and the existing process-local approval rate limiter, missing expired-approval cleanup and simulated payment/delivery boundaries from earlier phases remain.
+
+## Production integration and live verification (Phase 4.8)
+
+Deployed revision `3a9bfc4` (`https://twiggy-genie-ebon.vercel.app`) adds explicit Node.js `maxDuration` limits (`60` s on `/api/chat`, `30` s on `/api/chat/approve`, `/api/chat/cancel`, and `/mcp`) to protect the 55-second chat orchestration deadline and 15-second Neon/MCP timeouts on Vercel.
+
+- **Production database & routes.** `npm run db:release -- status` passed both Pooled and Direct checks on `ep-old-block-bie1ysgu/neondb` with all 8 migrations applied (`20261224185057_add_conversations` and `20261225090000_chat_approvals` included). Live SSR routes `/` and `/genie` returned HTTP `200`, unauthenticated `/api/profile`, `/api/cart`, `/api/orders`, `/api/chat`, `/api/chat/approve`, `/api/chat/cancel` and `/mcp` returned `401`, `GET /api/chat` returned `405`, and non-ordering `scripts/smoke.ts` passed Bengaluru search and demo login/logout.
+- **Hosted MCP & Inspector CLI.** Non-ordering `npm run mcp:smoke` passed against `https://twiggy-genie-ebon.vercel.app/mcp`. The official `@modelcontextprotocol/inspector --cli` verified `tools/list --strict` (`0` schema errors across all 8 tools; 2 JSON Schema `type: ["...","null"]` portability warnings on `place_order`) and `search_restaurants` (`Sweet Corner 85` / `D2114` at ₹272.00, 20 min). A live `pat_` personal token connection to `/mcp` also succeeded (`8` tools).
+- **High-value `> ₹2,000` MCP lifecycle.** A dedicated Bengaluru test account (`stageb-highval-*@example.test`) added `6 × D2110` (`₹2,046.00`) via MCP, confirmed shared REST cart parity, generated a preview, verified that first `place_order` and duplicate first `place_order` both returned `confirm_again` with `0` orders, placed exactly `1` order with `secondApprovalId`, verified idempotent replay (`replayed: true`), tracked `ACCEPTED` status (`simulationSpeed: 10`), and cancelled idempotently (`PLACED → ACCEPTED → CANCELLED`).
+- **Confirmed live defect & remaining gaps.** `POST /api/chat` on production returned HTTP `502 MCP_CONNECTION_FAILED` (`Could not connect to the MCP server.`) before calling OpenRouter (`0` live LLM completions consumed; `GET /api/v1/key` confirmed `is_free_tier: true`, `usage_daily: 0`). Because `/mcp` works directly with `pat_` tokens, the Vercel runtime `MCP_SERVER_URL` setting or self-request network configuration needs inspection/correction in the Vercel Dashboard before live Genie turns and Phase 5 `npm run eval` can run. Live 1280px/800px/390px browser viewport checks were blocked locally because Chrome remote debugging (`DevToolsActivePort`) was unavailable.
+
+### Stage B Final — live Genie and lifecycle verification (local production build, 25 Dec 2026)
+
+Because hosted `POST /api/chat` still returned `502 MCP_CONNECTION_FAILED` pre-LLM (0 OpenRouter requests), live Genie verification ran on a local production build (`next start` on `127.0.0.1:3210`, same commit `3a9bfc4`) using production Neon (`ep-old-block-bie1ysgu/neondb`), hosted MCP `https://twiggy-genie-ebon.vercel.app/mcp`, and live OpenRouter through a counting proxy. The proxy enforced a hard max of 12 outbound requests and logged usage/latency.
+
+- **Part A live Genie (dedicated account `phase48b-single-*@example.test`, Bengaluru, veg, peanut excluded, budget ₹500, 30 min).**
+  - Turn 1 "Find vegetarian food under Rs. 300 without peanuts within 25 minutes." → real `search_restaurants` (city Bengaluru, diet veg, peanut excluded, budget 300 under, max 25); 3 restaurants / 13 eligible dishes; 8 recommendations. SSE events: conversation_started, tool_started, tool_completed, assistant_delta, assistant_completed, done.
+  - Turn 2 "Make it spicy, level 4, and keep all my previous restrictions." → same conversation ID; real search with minSpice 4, maxMinutes 25, budget 300 under, veg, peanut; 1 restaurant / 1 dish; recommendation D2114 Mysore Masala Dosa (Regular), Sweet Corner 85, ₹272, spice 4, ETA 20, no declared allergens.
+  - Turn 3 "Add one Mysore Masala Dosa (Regular) from Sweet Corner 85 to my cart." → real `add_to_cart` D2114 ×1 (veg/peanut/budget 300 under/25); cart event version 1, restaurant R085, ₹272, budget ₹299.99, remaining ₹27.99, ETA 20, one approval; REST cart matched (version 1, itemCount 1, 27200 paise, D2114×1).
+  - Turn 4 "Preview my order." → server `view_cart` + real `preview_order {cartVersion:1}`; preview ready, ₹272, ETA 20, expires `2026-12-25T11:54:12.326Z`, confirmationsNeeded 1, approvalStage `awaiting_approval`; zero orders before approval.
+  - No sensitive IDs (apr_/pat_/confirmation/second-approval/idempotency) appeared in the rendered body (leak check passed).
+- **Defect found and fixed.** The live model sent literal `"None"` for optional `cuisine`/`dishName`, causing zero actual search results. Added narrow placeholder filtering in `sanitizeForwardArgs` (`src/chat/orchestration.ts`) to drop `"none"`, `"null"`, `"undefined"` and empty optional search text filters; regression test added in `test/orchestration.test.ts`. Focused test 22/22 passed. Production not redeployed.
+- **Part B single approval (same account).**
+  - First `POST /api/chat/approve {approvalReference}` → 200 placed; order `39f35a14-ea9a-4f59-a3e0-c9139d0cf9ba`, status PLACED, `2026-12-25T11:45:25.134Z`, total ₹272, ETA 20, replay false, cache-control `private, no-store`.
+  - Duplicate same request → 200 same order ID, `replayed:true`.
+  - Cart after placement: version 2, empty, total 0; `/api/orders` showed exactly 1 order; `simulationSpeed:10`.
+  - REST tracking at 11:45:53Z → ACCEPTED, timeline PLACED 11:45:25.134, ACCEPTED 11:45:37.134, PREPARING null, canCancel true, estimatedDeliveryAt 11:47:25.134.
+  - Cancellation request at 11:46:34Z → 409 `TOO_LATE_TO_CANCEL`, trackedOrder status PREPARING, PREPARING at 11:46:01.134Z, canCancel false; order remained PREPARING. No cancel approval existed (expected too-late, not a success).
+  - Hosted MCP `track_order` on the same order → DELIVERED with full timeline (PLACED 11:45:25.134, ACCEPTED 11:45:37.134, PREPARING 11:46:01.134, OUT_FOR_DELIVERY 11:46:49.134, DELIVERED 11:47:25.134); `view_cart` → empty version 2.
+- **Part C high-value flow (dedicated account `phase48b-high-*@example.test`, budget ₹5000, max 60 min).**
+  - MCP cart: `add_to_cart` D2114 ×8 = ₹2176, `view_cart` confirmed version 1, 8 items, ₹2176, remaining ₹2824, confirmationsNeeded 2.
+  - MCP `preview_order` → confirmationId `ord_JrAfR2syfqoUaqfMtfBZxzecf0t0ysiYLNsjE4JFG6c`, cartVersion 1, total ₹2176, confirmationsNeeded 2, expires `2026-12-25T13:36:54.176Z`.
+  - First `place_order` (approved, idempotencyKey) → `confirm_again`, secondApprovalId `9d62fac2-72d8-4ffd-ab42-7d1da20c64d9`, 0 orders.
+  - Duplicate first (same args) → `confirm_again`, same secondApprovalId, 0 orders (duplicate first cannot satisfy second).
+  - Second `place_order` (approved, idempotencyKey, secondApprovalId) → placed, order `53d0af24-c32d-4a54-99c2-126157542366`, ₹2176, 8 items, PLACED, `2026-12-25T13:28:35.537Z`.
+  - Duplicate final (same args with secondApprovalId) → `replayed:true`, same order ID.
+  - Cart after placement: version 2, empty, total 0.
+  - `track_order` initially PLACED (canCancel true); cancellation attempted with `confirmed:true` returned `TOO_LATE_TO_CANCEL` (PREPARING at 13:29:11.537Z, canCancel false); order remained PREPARING. Cancel eligibility window missed (too late), reported as actual status.
+- **Part D browser checks (local app `http://127.0.0.1:3210/genie`, signed-out view).**
+  - 1280×800: two-column layout (chat card left, live cart card right), nav links visible, no horizontal overflow observed.
+  - 800×600: stacked layout, chat card fills width, cart panel below fold, scrollbar present.
+  - 390×844: single-column mobile layout, compact header (icon buttons), chat card full width, prompt buttons stacked, no obvious breakage.
+  - Evidence: screenshots captured at all three sizes (saved to system temp, not committed).
+- **Part E LLM budget.** Counting proxy logged 10 outbound requests (2 failed first Turn 1 + 8 successful Turns 1–4), all HTTP 200, model `nvidia/nemotron-3.5-super-vl:free`, total cost 0. No HTTP 429. Hard max 12 left 2 unused. No additional LLM calls made after Turn 4.
+- **Part F validation.** `npm test` 319/319 passed; `npm run test:data` 27/27 passed; `npm run typecheck` exit 0; `npm run lint` 0 errors (1 warning from a temp script, removed); `npm run build` exit 0; `git diff --check` exit 0 (CRLF notices only). Baseline 345 + 1 new test = 346 total automated tests.
+- **Hosted `/api/chat` still blocked.** Confirmed again: `POST /api/chat` on `https://twiggy-genie-ebon.vercel.app` returns `502 MCP_CONNECTION_FAILED` pre-LLM. Production not redeployed; fix is local only.
+
+## Phase 4.8C update (2026-12-25)
+- Added safe server-side MCP connection diagnostics; no secrets logged or exposed.
+- Hosted `POST /api/chat` still returns `502 MCP_CONNECTION_FAILED` pre-LLM; root cause requires Vercel Production runtime logs.
+- See `docs/AI_LOG.md` for manual log retrieval and correction steps.

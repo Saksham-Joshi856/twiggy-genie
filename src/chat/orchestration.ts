@@ -261,13 +261,22 @@ const allowedArgs: Record<string, readonly string[]> = {
   track_order: ["orderId"]
 };
 
+const placeholderStrings = new Set(["none", "null", "undefined"]);
+const optionalSearchTextArgs = new Set(["city", "cuisine", "dishName"]);
+
 /** Drops any parameter the real MCP schema does not support. */
 export function sanitizeForwardArgs(toolName: string, args: Record<string, unknown>): Record<string, unknown> {
   const allowed = allowedArgs[toolName];
   if (!allowed) return {};
   const out: Record<string, unknown> = {};
   for (const key of allowed) {
-    if (Object.prototype.hasOwnProperty.call(args, key)) out[key] = args[key];
+    if (!Object.prototype.hasOwnProperty.call(args, key)) continue;
+    const value = args[key];
+    if (toolName === "search_restaurants" && optionalSearchTextArgs.has(key) && typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed.length === 0 || placeholderStrings.has(trimmed.toLowerCase())) continue;
+    }
+    out[key] = value;
   }
   return out;
 }

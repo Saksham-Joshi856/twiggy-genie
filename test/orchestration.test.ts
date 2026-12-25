@@ -9,6 +9,7 @@ import { handleChat, MAX_LLM_CALLS, MAX_TOOL_STEPS, type ChatDeps } from "../src
 import { createMemoryConversationStore, type ConversationStore, type LastSearchDish } from "../src/chat/conversations.ts";
 import { McpClientError, type McpClient } from "../src/mcp/client.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
+import { sanitizeForwardArgs } from "../src/chat/orchestration.ts";
 import { cartForStore, checkoutForStore, createMemoryStore, ordersForStore, servicesFor } from "./mcp-fixture.ts";
 
 const ORIGIN = "https://example.test";
@@ -27,6 +28,33 @@ const D0006: LastSearchDish = { restaurantId: "R001", restaurantName: "Dosa Corn
 const D0007: LastSearchDish = { restaurantId: "R001", restaurantName: "Dosa Corner", dishId: "D0007", dishName: "Mystery Dosa", priceRupees: "180.00", etaMinutes: 10 };
 const D0008: LastSearchDish = { restaurantId: "R002", restaurantName: "Pasta Place", dishId: "D0008", dishName: "Veg Pasta", priceRupees: "300.00", etaMinutes: 17 };
 const D0010: LastSearchDish = { restaurantId: "R003", restaurantName: "Closed Cafe", dishId: "D0010", dishName: "Closed Special", priceRupees: "100.00", etaMinutes: 5 };
+
+test("sanitizeForwardArgs drops placeholder optional search filters", () => {
+  assert.deepEqual(
+    sanitizeForwardArgs("search_restaurants", {
+      city: "None",
+      cuisine: "None",
+      dishName: " null ",
+      minSpice: 4,
+      diet: "veg",
+      allergens: ["peanut"],
+      budgetRupees: "300.00",
+      maxMinutes: 25,
+      customUnsupported: "x"
+    }),
+    {
+      minSpice: 4,
+      diet: "veg",
+      allergens: ["peanut"],
+      budgetRupees: "300.00",
+      maxMinutes: 25
+    }
+  );
+  assert.deepEqual(
+    sanitizeForwardArgs("search_restaurants", { city: "Bengaluru", cuisine: "South Indian", dishName: "Masala Dosa" }),
+    { city: "Bengaluru", cuisine: "South Indian", dishName: "Masala Dosa" }
+  );
+});
 
 type MockResponse = {
   toolCalls?: { id: string; name: string; arguments: Record<string, unknown> }[];

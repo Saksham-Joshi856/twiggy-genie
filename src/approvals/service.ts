@@ -29,6 +29,7 @@ import {
 } from "../commerce/approvals.ts";
 import {
   assertApprovalToolPermitted,
+  classifyMcpError,
   createMcpClient,
   McpClientError,
   resolveMcpServerUrl,
@@ -225,7 +226,16 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       client = createClient({ url, token: credential.token, timeoutMs: APPROVAL_TOOL_TIMEOUT_MS });
       await client.connect(signal);
       return { value: await fn(client) };
-    } catch {
+    } catch (error) {
+      const classification = classifyMcpError(error);
+      console.error(JSON.stringify({
+        event: "mcp_approval_connect_failed",
+        stage: "connect",
+        durationMs: null,
+        classification: classification.classification,
+        httpStatus: classification.httpStatus ?? null,
+        message: classification.message
+      }));
       return {
         failure: { code: "APPROVAL_UNAVAILABLE", reason: SAFE_FAILURE_REASON, uncertain: false }
       };

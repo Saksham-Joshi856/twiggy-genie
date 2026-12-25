@@ -1261,3 +1261,144 @@ Freebuff implemented Phase 4.7 from baseline `98beed5` (Phase 4.6). The working 
 - The approval rate limiter remains process-local, expired `ChatApproval` rows have no cleanup job, and the browser click is an application approval action rather than proof of physical human identity. Payments/delivery remain simulated per the project scope.
 
 Proposed commit — `Add Genie chat frontend, approval cards and live shared cart`
+
+## 25 Dec 2026 · Phase 4.8 · Production integration, readiness and live verification
+
+Antigravity audited Phase 4.8 from baseline `6f997ec` (Stage A) and live
+deployment `3a9bfc4` (Stage B).
+
+### What changed
+- Stage A added explicit Vercel route timeout exports (`export const maxDuration = 60`
+  in `src/app/api/chat/route.ts` and `30` in `src/app/api/chat/approve/route.ts`,
+  `src/app/api/chat/cancel/route.ts`, and `src/app/mcp/route.ts`), committed by
+  Saksham as `3a9bfc4`.
+- Stage B updated `README.md`, `ARCHITECTURE.md`, and `docs/AI_LOG.md` with live
+  verification evidence and blockers.
+
+### Evidence checked
+- **Saksham (between Stage A & B)**: created Neon production backup branch,
+  applied `20261224185057_add_conversations` and `20261225090000_chat_approvals`
+  to production Neon, configured Vercel environment variables, committed
+  `3a9bfc4` and pushed `main`.
+- **Stage B non-ordering & route checks on `https://twiggy-genie-ebon.vercel.app`**:
+  - `git rev-parse HEAD` and `origin/main` matched `3a9bfc4`; GitHub Vercel status
+    reported `success`.
+  - `npm run db:release -- status` on `ep-old-block-bie1ysgu/neondb` passed both
+    connections and reported `Schema up to date.` (8/8 migrations).
+  - Live routes: `GET /` (`200`), `GET /genie` (`200`), `GET /api/auth/session` (`200`),
+    unauthenticated `/api/profile`, `/api/cart`, `/api/orders`, `POST /api/chat`
+    (`{"message":"hello"}`), `POST /api/chat/approve`, `POST /api/chat/cancel`,
+    `POST /mcp` returned `401`; `GET /api/chat` returned `405`; `scripts/smoke.ts`
+    passed (`EXIT_SMOKE=0`).
+  - `npm run mcp:smoke` (`EXIT_MCP_SMOKE=0`) and `@modelcontextprotocol/inspector --cli`
+    (`tools/list --strict` 0 errors / 2 portability warnings; `search_restaurants`
+    returning `R085`/`D2114` at `₹272.00`) passed live. Direct `pat_` bearer
+    connection to `/mcp` succeeded (`8` tools).
+- **Part C live high-value `> ₹2,000` MCP lifecycle** (dedicated test account
+  `stageb-highval-my2w3ljc-t3vf@example.test`): added `6 × D2110` (`₹2,046.00`) via
+  MCP, verified REST cart match, `preview_order` (`confirmationsNeeded: 2`, `0` orders),
+  first and duplicate-first `place_order` (`confirm_again`, `0` orders), second
+  `place_order` with `secondApprovalId` (`placed`, order `a5faefef-bd60-4d1c-bf9f-0755e2ee20b9`),
+  duplicate-second replay (`replayed: true`), empty cart, `track_order` (`ACCEPTED`,
+  `simulationSpeed: 10`), and idempotent `cancel_order` (`PLACED → ACCEPTED → CANCELLED`).
+- **Part A/B live Genie & OpenRouter**: `GET https://openrouter.ai/api/v1/key`
+  returned `200` (`is_free_tier: true`, `usage_daily: 0`). `POST /api/chat`
+  returned HTTP `502 MCP_CONNECTION_FAILED` before calling OpenRouter (`0` LLM
+  requests consumed), blocking Part A & Part B Genie turns.
+- **Production test side effects**: 5 temporary/evaluation test accounts created
+  (`1` by `mcp:smoke`, `1` by Inspector CLI, `1` by `pat_` probe, `1` unused
+  by failed Turn 1 `POST /api/chat`, `1` by Part C) and `1` cancelled simulated
+  order (`a5faefef-bd60-4d1c-bf9f-0755e2ee20b9`, ₹2,046.00, `CANCELLED`).
+- **Browser check**: Chrome `DevToolsActivePort` was absent (`ENOENT`), so live
+  1280px/800px/390px browser viewport checks could not run via automation.
+
+### Remaining
+- Inspect and fix production `MCP_SERVER_URL` / server-to-`/mcp` connectivity
+  in Vercel Production so `/api/chat`, `/api/chat/approve`, and `/api/chat/cancel`
+  can connect to `/mcp`.
+- Re-run authorized live Genie Part A/B turns (`~8–10` LLM requests), live
+  1280px/800px/390px browser verification, and Phase 5 `npm run eval`.
+- `npm audit --omit=dev` still exits `1` on `prisma -> mysql2@3.24.4` (`GHSA-f763-mv98-7rv9`).
+
+## Phase 4.8 Stage B Final — live Genie and lifecycle verification (25 Dec 2026)
+
+### What changed
+- `src/chat/orchestration.ts`: `sanitizeForwardArgs` now drops placeholder optional search text filters (`"none"`, `"null"`, `"undefined"`, empty) for `city`, `cuisine`, `dishName`. Narrow fix for a confirmed live defect where the model sent literal `"None"` causing zero search results.
+- `test/orchestration.test.ts`: added test `"sanitizeForwardArgs drops placeholder optional search filters"` (22/22 focused pass).
+- `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md`: appended Stage B Final evidence.
+
+### Live verification evidence
+
+**Part A — live Genie (local production build, hosted MCP, live OpenRouter).**
+- Server: `next start` on `127.0.0.1:3210`, same commit `3a9bfc4`, production Neon, hosted MCP `https://twiggy-genie-ebon.vercel.app/mcp`, live OpenRouter via counting proxy (max 12, hard stop on 429).
+- Account: `phase48b-single-*@example.test`, Bengaluru, veg, peanut excluded, budget ₹500, 30 min.
+- Turn 1 "Find vegetarian food under Rs. 300 without peanuts within 25 minutes." → real `search_restaurants` (city Bengaluru, diet veg, peanut excluded, budget 300 under, max 25); 3 restaurants/13 eligible dishes; 8 recommendations. SSE events: conversation_started, tool_started, tool_completed, assistant_delta, assistant_completed, done.
+- Turn 2 "Make it spicy, level 4, and keep all my previous restrictions." → same conversation ID; real search minSpice 4, maxMinutes 25, budget 300 under, veg, peanut; 1 restaurant/1 dish; D2114 Mysore Masala Dosa (Regular), Sweet Corner 85, ₹272, spice 4, ETA 20.
+- Turn 3 "Add one Mysore Masala Dosa (Regular) from Sweet Corner 85 to my cart." → real `add_to_cart` D2114 ×1; cart version 1, R085, ₹272, budget ₹299.99, remaining ₹27.99, ETA 20, one approval; REST cart matched.
+- Turn 4 "Preview my order." → server `view_cart` + real `preview_order {cartVersion:1}`; preview ready, ₹272, ETA 20, expires 11:54:12.326Z, confirmationsNeeded 1, approvalStage `awaiting_approval`; zero orders before approval.
+- Leak check passed: no apr_/pat_/confirmation/second-approval/idempotency values in rendered body.
+
+**Part B — single approval.**
+- First `POST /api/chat/approve {approvalReference}` → 200 placed; order `39f35a14-ea9a-4f59-a3e0-c9139d0cf9ba`, PLACED, 11:45:25.134Z, ₹272, ETA 20, replay false, cache-control private no-store.
+- Duplicate → 200 same order ID, replayed:true.
+- Cart after: version 2, empty, total 0; `/api/orders` exactly 1 order; simulationSpeed 10.
+- REST tracking at 11:45:53Z → ACCEPTED, timeline PLACED 11:45:25.134, ACCEPTED 11:45:37.134, PREPARING null, canCancel true.
+- Cancellation request at 11:46:34Z → 409 TOO_LATE_TO_CANCEL, trackedOrder PREPARING, PREPARING at 11:46:01.134Z, canCancel false; order remained PREPARING.
+- Hosted MCP `track_order` → DELIVERED, full 5-stage timeline (PLACED 11:45:25.134, ACCEPTED 11:45:37.134, PREPARING 11:46:01.134, OUT_FOR_DELIVERY 11:46:49.134, DELIVERED 11:47:25.134). `view_cart` → empty version 2.
+
+**Part C — high-value flow.**
+- Account: `phase48b-high-*@example.test`, budget ₹5000, max 60 min.
+- MCP: `add_to_cart` D2114 ×8 = ₹2176; `view_cart` version 1, 8 items, ₹2176, remaining ₹2824, confirmationsNeeded 2.
+- `preview_order` → confirmationId `ord_JrAfR2syfqoUaqfMtfBZxzecf0t0ysiYLNsjE4JFG6c`, cartVersion 1, total ₹2176, confirmationsNeeded 2, expires 13:36:54.176Z.
+- First `place_order` (approved, idempotencyKey) → confirm_again, secondApprovalId `9d62fac2-72d8-4ffd-ab42-7d1da20c64d9`, 0 orders.
+- Duplicate first (same args) → confirm_again, same secondApprovalId, 0 orders.
+- Second `place_order` (approved, idempotencyKey, secondApprovalId) → placed, order `53d0af24-c32d-4a54-99c2-126157542366`, ₹2176, 8 items, PLACED, 13:28:35.537Z.
+- Duplicate final (same args with secondApprovalId) → replayed:true, same order ID.
+- Cart after: version 2, empty, total 0.
+- `track_order` initially PLACED (canCancel true); cancellation with confirmed:true → TOO_LATE_TO_CANCEL (PREPARING at 13:29:11.537Z, canCancel false); order remained PREPARING.
+
+**Part D — browser checks.**
+- Signed-out `/genie` at 1280×800 (two-column), 800×600 (stacked), 390×844 (single-column mobile). No horizontal overflow observed. Screenshots saved to system temp (not committed).
+
+**Part E — LLM budget.**
+- 10 outbound requests (2 failed first Turn 1 + 8 successful Turns 1–4), all HTTP 200, model `nvidia/nemotron-3.5-super-vl:free`, total cost 0. No 429. 2 unused of hard max 12.
+
+**Part F — validation.**
+- `npm test` 319/319 passed; `npm run test:data` 27/27 passed; `npm run typecheck` exit 0; `npm run lint` 0 errors; `npm run build` exit 0; `git diff --check` exit 0 (CRLF notices only). Baseline 345 + 1 = 346 automated tests.
+
+### Hosted `/api/chat` still blocked
+- Confirmed: `POST /api/chat` on `https://twiggy-genie-ebon.vercel.app` returns 502 `MCP_CONNECTION_FAILED` pre-LLM. Production not redeployed; placeholder fix is local only.
+
+### Changed files
+- `src/chat/orchestration.ts`: placeholder filtering in `sanitizeForwardArgs`.
+- `test/orchestration.test.ts`: regression test for placeholder filtering.
+- `README.md`, `ARCHITECTURE.md`, `docs/AI_LOG.md`: Stage B Final evidence.
+
+### Proposed commit message
+`Fix placeholder search filters and record Phase 4.8 Stage B Final verification evidence`
+
+### Remaining
+- Inspect and fix production `MCP_SERVER_URL` / server-to-`/mcp` connectivity in Vercel Production so `/api/chat`, `/api/chat/approve`, and `/api/chat/cancel` can connect to `/mcp`.
+- Re-run authorized live Genie Part A/B turns on hosted (once fixed) and Phase 5 `npm run eval`.
+- `npm audit --omit=dev` still exits 1 on `prisma -> mysql2@3.24.4`.
+
+---
+
+## Phase 4.8C — Hosted Genie Production Defect Remediation (2026-12-25)
+
+### Changed files
+- `src/mcp/client.ts`: added `classifyMcpError` (safe error classification) and server-side diagnostics in `connect`/`listTools` (console.error JSON with stage, hostname, pathname, durationMs, classification, httpStatus, sanitized message). No secrets logged.
+- `src/approvals/service.ts`: import `classifyMcpError`; log safe classification in `withMcp` connect failure. Response stays generic `APPROVAL_UNAVAILABLE`.
+- Preserved placeholder filter fix in `src/chat/orchestration.ts` and regression test.
+
+### Investigation
+- Inspected all required files; root cause not provable from local code because local `/api/chat` successfully connects to hosted MCP (`https://twiggy-genie-ebon.vercel.app/mcp`). Failure only occurs inside Vercel serverless self-request. Most likely cause: `MCP_SERVER_URL` set to a localhost/loopback value in Vercel Production (passes validation but connection refused on Vercel), or a Vercel-internal redirect/deployment-protection response. Existing client discarded the underlying error message, hiding the classification.
+- Diagnostics now capture HTTP status, redirect, timeout, auth, DNS/TLS/network classification server-side.
+
+### Validation
+- `npm test` 319/319; `npm run test:data` 27/27; `npm run typecheck` 0; `npm run lint` 0 errors; `npm run build` 0; `git diff --check` 0 (CRLF notices only).
+
+### Remaining
+- Retrieve Vercel Production runtime logs (instructions below) to confirm classification.
+- Correct `MCP_SERVER_URL` in Vercel Production to `https://twiggy-genie-ebon.vercel.app/mcp` if logs show connection refused/redirect.
+- Redeploy and test hosted `/api/chat`.
