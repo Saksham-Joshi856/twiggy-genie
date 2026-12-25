@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { McpClientError, PERMITTED_CHAT_TOOLS, REQUIRED_MCP_TOOLS, resolveMcpServerUrl, validateDiscoveredTools } from "../src/mcp/client.ts";
+import { assertToolPermitted, BLOCKED_CHAT_TOOLS, McpClientError, PERMITTED_CHAT_TOOLS, REQUIRED_MCP_TOOLS, resolveMcpServerUrl, validateDiscoveredTools } from "../src/mcp/client.ts";
 
 test("resolveMcpServerUrl accepts trusted local and HTTPS endpoints only", () => {
   const local = resolveMcpServerUrl("http://127.0.0.1:3000/mcp");
@@ -28,6 +28,12 @@ test("validateDiscoveredTools requires exactly the eight tools with schemas", ()
   assert.throws(() => validateDiscoveredTools(missingSchema), McpClientError);
 });
 
-test("permitted chat tools are read-only subset", () => {
-  assert.deepEqual([...PERMITTED_CHAT_TOOLS].sort(), ["get_menu", "search_restaurants", "view_cart"].sort());
+test("permitted chat tools are the six controlled execution tools", () => {
+  assert.deepEqual([...PERMITTED_CHAT_TOOLS].sort(), [
+    "add_to_cart", "get_menu", "preview_order", "search_restaurants", "track_order", "view_cart"
+  ].sort());
+  assert.deepEqual([...BLOCKED_CHAT_TOOLS].sort(), ["cancel_order", "place_order"].sort());
+  for (const blocked of BLOCKED_CHAT_TOOLS) {
+    assert.throws(() => assertToolPermitted(blocked), McpClientError);
+  }
 });

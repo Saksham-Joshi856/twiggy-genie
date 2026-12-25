@@ -1147,3 +1147,29 @@ Proposed commit — `Add authenticated Genie chat backend and MCP client integra
 - Streaming chat and cart mutation orchestration remain for later phases.
 
 Proposed commit — `Add multi-turn conversation and structured constraint preservation`
+
+## 25 Dec 2026 · Phase 4.4 · Controlled MCP tool orchestration
+
+Freebuff implemented Phase 4.4 from baseline `6a57495`. The working tree was clean and the baseline passed 242 unit/API and 27 catalogue tests.
+
+### What changed
+- `src/mcp/client.ts`: expanded the code allowlist to six tools and added the blocked set (`place_order`, `cancel_order`).
+- `src/chat/orchestration.ts`: deterministic message constraints, explicit cart/preview gates, quantity and dish resolution against real results, parameter sanitization, constraint forwarding, safe cart/preview/order summaries, preview validation and deterministic fallbacks.
+- `src/chat/events.ts`: typed sanitized internal events for Phase 4.5.
+- `src/chat/handler.ts`: controlled multi-step loop, sequential mutations, duplicate/uncertain mutation protection, preview trust boundary, tracking reference checks, 55-second deadline, credential expiry checks, conversation conflict reconciliation and empty-response fallbacks.
+- `test/orchestration.test.ts`: 21 focused tests using the real MCP server handler and real commerce services.
+- `test/mcp-client.test.ts`: updated allowlist assertion.
+- `scripts/verify-chat-phase44.ts`: local mocked-LLM/real-MCP/development-database workflow.
+
+### Evidence checked
+- Offline tests: `npm test` 263 tests passed after additions; catalogue tests 27 passed.
+- Local workflow on port 3100 against the development Neon target `ep-dark-leaf-birkh0kn-pooler.../neondb`: search constraints, actual cart persistence, safe preview with no order, and blocked placement/cancellation passed. No live OpenRouter request was made.
+- EMPTY_RESPONSE investigation offline: tool-call-only null content is accepted; null/reasoning-only final text after a successful tool returns a deterministic summary; no tool data returns `EMPTY_RESPONSE`. Live verification remains pending quota.
+- 60-second credential: the 55-second request deadline stays inside its lifetime; every MCP call checks expiry; cleanup revokes the credential and closes the client.
+
+### Remaining
+- Live OpenRouter verification of the empty-response fallback.
+- Local runtime tracking used the offline test fixture because no existing authorized simulated order belongs to the fresh test account; no new order was created.
+- Phase 4.5 streaming UI and Phase 4.6 secure approval UI remain.
+
+Proposed commit — `Add controlled Genie cart, preview and tracking tool orchestration`

@@ -10,8 +10,10 @@ export const REQUIRED_MCP_TOOLS = [
 ] as const;
 
 export const PERMITTED_CHAT_TOOLS = new Set<string>([
-  "search_restaurants", "get_menu", "view_cart"
+  "search_restaurants", "get_menu", "view_cart", "add_to_cart", "preview_order", "track_order"
 ]);
+
+export const BLOCKED_CHAT_TOOLS = new Set<string>(["place_order", "cancel_order"]);
 
 export class McpClientError extends Error {
   readonly code: string;
