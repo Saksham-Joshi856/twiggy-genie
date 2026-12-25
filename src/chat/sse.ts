@@ -64,6 +64,30 @@ export function createSseParser() {
   };
 }
 
+function isRecommendationList(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length > 20) return false;
+  return value.every((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const rec = item as Record<string, unknown>;
+    return typeof rec.dishId === "string" && rec.dishId.length <= 20 &&
+      typeof rec.name === "string" && rec.name.length <= 200 &&
+      typeof rec.restaurantId === "string" && rec.restaurantId.length <= 20 &&
+      typeof rec.restaurantName === "string" && rec.restaurantName.length <= 200 &&
+      typeof rec.city === "string" && rec.city.length <= 100 &&
+      typeof rec.cuisine === "string" && rec.cuisine.length <= 100 &&
+      typeof rec.rating === "number" && Number.isFinite(rec.rating) &&
+      typeof rec.priceRupees === "string" && /^\d+\.\d{2}$/.test(rec.priceRupees) &&
+      (rec.totalRupees === null || (typeof rec.totalRupees === "string" && /^\d+\.\d{2}$/.test(rec.totalRupees))) &&
+      typeof rec.quantity === "number" && Number.isInteger(rec.quantity) && rec.quantity >= 1 && rec.quantity <= 100 &&
+      (rec.kind === "veg" || rec.kind === "egg" || rec.kind === "meat") &&
+      typeof rec.jainFriendly === "boolean" &&
+      typeof rec.spiceLevel === "number" && Number.isInteger(rec.spiceLevel) &&
+      typeof rec.etaMinutes === "number" && Number.isInteger(rec.etaMinutes) &&
+      Array.isArray(rec.declaredAllergens) && rec.declaredAllergens.length <= 7 &&
+      rec.declaredAllergens.every((tag) => typeof tag === "string" && tag.length <= 30);
+  });
+}
+
 export function isChatEventPayload(value: unknown): value is ChatEventPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
@@ -74,6 +98,8 @@ export function isChatEventPayload(value: unknown): value is ChatEventPayload {
     case "tool_started":
       return typeof record.tool === "string" && record.arguments !== null && typeof record.arguments === "object";
     case "tool_completed":
+      return typeof record.tool === "string" && typeof record.summary === "string" &&
+        (record.recommendations === undefined || isRecommendationList(record.recommendations));
     case "tool_failed":
       return typeof record.tool === "string" && typeof record.summary === "string";
     case "clarification_required":

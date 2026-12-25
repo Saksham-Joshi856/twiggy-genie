@@ -820,3 +820,37 @@ test("streaming: client disconnection after cart mutation preserves cart and rec
   assert.equal(tokens.length, 1);
   assert.equal(await store.resolve(digest(tokens[0]), "PERSONAL"), null);
 });
+
+test("streaming: search tool completion carries bounded recommendation cards without private data", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "cards-stream@example.test");
+  const opened = await runStream({
+    store, auth, message: "Find a dosa.",
+    rounds: [
+      { toolCalls: [{ id: "call_search", name: "search_restaurants", argumentChunks: ["{}"] }] },
+      { textChunks: ["Found a dosa for you."] }
+    ]
+  });
+  const completed = opened.events.find((event) => event.type === "tool_completed" && event.tool === "search_restaurants");
+  assert.ok(completed);
+  if (completed.type === "tool_completed") {
+    assert.equal(completed.callId, "call_search");
+    assert.ok(Array.isArray(completed.recommendations));
+    assert.ok(completed.recommendations!.length > 0);
+    const card = completed.recommendations![0];
+    assert.equal(card.dishId, "D0022");
+    assert.equal(card.name, "Cold Coffee");
+    assert.equal(card.restaurantId, "R005");
+    assert.equal(card.restaurantName, "Cafe Two");
+    assert.equal(card.priceRupees, "120.00");
+    assert.equal(card.kind, "veg");
+    assert.equal(card.spiceLevel, 0);
+    assert.equal(card.etaMinutes, 4);
+    assert.deepEqual(card.declaredAllergens, ["dairy"]);
+  }
+  const done = opened.events.at(-1);
+  assert.equal(done?.type, "done");
+  if (done?.type === "done") assert.ok(!JSON.stringify(done.result.toolResults).includes("recommendations"));
+  assert.ok(!JSON.stringify(opened.events).includes("confirmationId"));
+  assert.ok(!JSON.stringify(opened.events).includes("approvalReference"));
+});

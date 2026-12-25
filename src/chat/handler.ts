@@ -51,9 +51,12 @@ import {
   orderSummaryText,
   deterministicFallback,
   redactToolText,
+  safeSearchRecommendations,
+  safeMenuRecommendations,
   type CartOutput,
   type SafePreview,
   type SafeOrder,
+  type SafeRecommendation,
   type SuccessfulToolResult
 } from "./orchestration.ts";
 import {
@@ -507,9 +510,14 @@ async function executeChat(deps: ChatExecutionDeps) {
     toolResults.push({ tool, summary: safe });
   };
 
-  const recordToolSuccess = (tool: string, summary: string, event = true, callId?: string): void => {
+  const recordToolSuccess = (tool: string, summary: string, event = true, callId?: string, recommendations?: SafeRecommendation[]): void => {
     const safe = eventSummary(summary);
-    if (event) emit({ type: "tool_completed", tool, callId, summary: safe });
+    if (event) {
+      emit({
+        type: "tool_completed", tool, callId, summary: safe,
+        ...(recommendations && recommendations.length > 0 && { recommendations })
+      });
+    }
     toolResults.push({ tool, summary: safe });
   };
 
@@ -710,7 +718,7 @@ async function executeChat(deps: ChatExecutionDeps) {
             knownDishes = mergeKnownDishes(knownDishes, dishes);
             lastSuccessful = { tool: "search_restaurants", data: parsed.data };
             const text = safeToolResultText(outcome.result, MAX_TOOL_RESULT_BYTES);
-            recordToolSuccess("search_restaurants", text, true, call.id);
+            recordToolSuccess("search_restaurants", text, true, call.id, safeSearchRecommendations(parsed.data));
             messages.push({ role: "tool", toolCallId: call.id, content: text });
             continue;
           }
@@ -740,7 +748,7 @@ async function executeChat(deps: ChatExecutionDeps) {
             knownDishes = mergeKnownDishes(knownDishes, extractMenuDishes(parsed.data));
             lastSuccessful = { tool: "get_menu", data: parsed.data };
             const text = safeToolResultText(outcome.result, MAX_TOOL_RESULT_BYTES);
-            recordToolSuccess("get_menu", text, true, call.id);
+            recordToolSuccess("get_menu", text, true, call.id, safeMenuRecommendations(parsed.data));
             messages.push({ role: "tool", toolCallId: call.id, content: text });
             continue;
           }

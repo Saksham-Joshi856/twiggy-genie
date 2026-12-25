@@ -1,4 +1,4 @@
-import type { SafeCart, SafeOrder, SafePreview } from "./orchestration.ts";
+import type { SafeCart, SafeOrder, SafePreview, SafeRecommendation } from "./orchestration.ts";
 
 export type ChatDoneResult = {
   conversationId: string;
@@ -16,7 +16,7 @@ export type ChatEventPayload =
   | { type: "conversation_started"; conversationId: string }
   | { type: "assistant_delta"; text: string }
   | { type: "tool_started"; tool: string; callId?: string; arguments: Record<string, unknown> }
-  | { type: "tool_completed"; tool: string; callId?: string; summary: string }
+  | { type: "tool_completed"; tool: string; callId?: string; summary: string; recommendations?: SafeRecommendation[] }
   | { type: "tool_failed"; tool: string; callId?: string; code: string; summary: string }
   | { type: "cart_updated"; cart: SafeCart }
   | { type: "preview_ready"; preview: SafePreview }

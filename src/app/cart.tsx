@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CartView } from "../commerce/cart";
 import { allergenLabels, dietLabels } from "../commerce/preferences";
+import { mergeCartVersion } from "../genie/cart-sync.ts";
 import { useAccount } from "./account";
 import { OrdersProvider } from "./orders";
 import { Checkout } from "./checkout";
@@ -22,6 +23,9 @@ type CartControls = {
   busy: boolean;
   show: () => void;
   add: (dishId: string, filters: SearchLimits) => void;
+  cart: CartView | undefined;
+  error: string;
+  refresh: () => void;
 };
 
 const CartContext = createContext<CartControls | null>(null);
@@ -52,9 +56,11 @@ function CartSession({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartView>();
   const [busy, setBusy] = useState(!!user);
   const [error, setError] = useState("");
+  const cartRef = useRef<CartView | undefined>(undefined);
 
-  const request = useCallback((method = "GET", path = "", body?: object, version?: number) => {
+  const request = useCallback((method = "GET", path = "", body?: object, version?: number, options?: { silent?: boolean }) => {
     if (!viewKey || pending.current) return;
+    const silent = options?.silent === true;
     const controller = new AbortController();
     pending.current = controller;
     const { signal } = controller;
@@ -76,11 +82,21 @@ function CartSession({ children }: { children: ReactNode }) {
       const data = await response.json();
       if (signal.aborted) return;
       if (!data.cart) throw new Error();
-      setCart(data.cart);
-      if (!response.ok) setError(data.error.reason);
+      // A poll response that started before a mutation must not overwrite a newer cart.
+      const merged = mergeCartVersion(cartRef.current, data.cart as CartView);
+      cartRef.current = merged;
+      setCart(merged);
+      if (!response.ok) setError(data.error?.reason || "We couldn’t verify your cart. Refresh it to check your items.");
+      else if (data.error?.reason) setError(data.error.reason);
+      else setError("");
     }).catch(() => {
       if (signal.aborted) return;
+      if (silent) {
+        setError("We couldn’t refresh your cart. Retry to check your items.");
+        return;
+      }
       // A timed-out mutation may have committed. Read again before another edit.
+      cartRef.current = undefined;
       setCart(undefined);
       setError("We couldn’t verify your cart. Refresh it to check your items.");
     }).finally(() => {
@@ -134,11 +150,21 @@ function CartSession({ children }: { children: ReactNode }) {
   }
 
   function refreshCart() {
+    cartRef.current = undefined;
     setCart(undefined);
     interact();
   }
+
+  // Silent single-flight refresh used by the live Genie cart panel and focus/poll events.
+  const refresh = useCallback(() => {
+    if (!viewKey || pending.current) return;
+    if (!cartRef.current) setBusy(true);
+    setError("");
+    request("GET", "", undefined, undefined, { silent: !!cartRef.current });
+  }, [viewKey, request]);
+
   const warning = error || cart?.problem?.reason;
-  return <CartContext.Provider value={{ count: cart?.itemCount ?? 0, busy, show, add }}>
+  return <CartContext.Provider value={{ count: cart?.itemCount ?? 0, busy, show, add, cart, error, refresh }}>
     {children}
     <dialog className="cart-drawer" ref={dialog} aria-labelledby="cart-title"
       onCancel={event => {

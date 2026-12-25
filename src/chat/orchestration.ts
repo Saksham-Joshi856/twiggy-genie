@@ -54,6 +54,72 @@ export type SafePreview = {
   approvalStage: ApprovalStage | null;
 };
 
+export type SafeRecommendation = {
+  dishId: string;
+  name: string;
+  restaurantId: string;
+  restaurantName: string;
+  city: string;
+  cuisine: string;
+  rating: number;
+  priceRupees: string;
+  totalRupees: string | null;
+  quantity: number;
+  kind: "veg" | "egg" | "meat";
+  jainFriendly: boolean;
+  spiceLevel: number;
+  etaMinutes: number;
+  declaredAllergens: string[];
+};
+
+/** Bounded display data taken from validated search tools; never instructions or secrets. */
+export function safeSearchRecommendations(search: SearchOutput): SafeRecommendation[] {
+  const out: SafeRecommendation[] = [];
+  for (const shop of search.restaurants) {
+    for (const dish of shop.dishes) {
+      if (out.length >= 10) return out;
+      out.push({
+        dishId: dish.dishId,
+        name: dish.name,
+        restaurantId: shop.restaurantId,
+        restaurantName: shop.name,
+        city: shop.city,
+        cuisine: shop.cuisine,
+        rating: shop.rating,
+        priceRupees: dish.priceRupees,
+        totalRupees: dish.totalRupees,
+        quantity: search.quantity,
+        kind: dish.kind,
+        jainFriendly: dish.jainFriendly,
+        spiceLevel: dish.spiceLevel,
+        etaMinutes: dish.etaMinutes,
+        declaredAllergens: [...dish.declaredAllergens]
+      });
+    }
+  }
+  return out;
+}
+
+export function safeMenuRecommendations(menu: MenuOutput): SafeRecommendation[] {
+  return menu.dishes.slice(0, 10).map((dish) => ({
+    dishId: dish.dishId,
+    name: dish.name,
+    restaurantId: menu.restaurantId,
+    restaurantName: menu.name,
+    city: menu.city,
+    cuisine: menu.cuisine,
+    rating: menu.rating,
+    priceRupees: dish.priceRupees,
+    totalRupees: null,
+    quantity: 1,
+    kind: dish.kind,
+    jainFriendly: dish.jainFriendly,
+    spiceLevel: dish.spiceLevel,
+    etaMinutes: dish.etaMinutes,
+    declaredAllergens: [...dish.declaredAllergens]
+  }));
+}
+
 export type SafeOrder = {
   orderId: string;
   status: string;

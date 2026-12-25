@@ -10,7 +10,8 @@ const paths = {
   down: "m6 9 6 6 6-6",
   check: "m5 12 4 4L19 6",
   pepper: "M14 6q-1 10-12 14c10 2 17-3 18-10l-6-4ZM17 7q0-4 4-5",
-  bowl: "M2 12h20c-1 6-5 9-10 9S3 18 2 12ZM8 8c-3-3 3-3 0-6m7 6c-3-3 3-3 0-6"
+  bowl: "M2 12h20c-1 6-5 9-10 9S3 18 2 12ZM8 8c-3-3 3-3 0-6m7 6c-3-3 3-3 0-6",
+  spark: "M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2Z"
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {

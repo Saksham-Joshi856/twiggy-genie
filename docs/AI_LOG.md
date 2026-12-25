@@ -1230,3 +1230,34 @@ Freebuff implemented Phase 4.6 from baseline `d6d5d17`. The working tree was cle
 - The approval rate limiter is a process-local backstop, expired `ChatApproval` rows have no cleanup job, and a browser click does not prove physical human identity. Real payments and real restaurant orders remain out of scope.
 
 Proposed commit — `Add server-controlled approval, order placement and cancellation`
+
+## 25 Dec 2026 — Phase 4.7 — Genie frontend, approval cards and live cart synchronization
+
+Freebuff implemented Phase 4.7 from baseline `98beed5` (Phase 4.6). The working tree contains only the intended Phase 4.7 changes; no commit, push or deployment was made.
+
+### What changed
+- `src/genie/client.ts`: same-origin approval/cancellation POST helpers with strict parsing, plus one-shot chat SSE streaming through `readChatSse` and `AbortController` with no automatic POST replay.
+- `src/genie/conversation.ts`: conversation reducer for all SSE event types, conversation ID retention, sequence/execution/call-ID de-duplication, delta accumulation with authoritative final reply replacement, tool activity state, approval/cancellation state transitions and safe error/stopped/incomplete handling.
+- `src/genie/display.ts`: rupee/date formatting, defensive redaction, plain-text safety helpers, saved-vs-chat constraint chips, preview facts and tool titles.
+- `src/genie/approvals.ts`: request body builders/validation, `ApprovalResult` parsing, approval/an approval-view state machines including separate second confirmation, uncertain retry, stale/expired fresh-preview recovery and cancellation/too-late handling.
+- `src/genie/cart-sync.ts`: version-guarded cart merge and single-flight poller with focus/visibility refresh and cleanup.
+- `src/app/cart.tsx`: exposes shared `cart`, `error` and silent `refresh`; prevents stale poll overwrites and requires a fresh authoritative read after uncertain mutations.
+- `src/app/genie/page.tsx`, `genie-chat.tsx`, `genie.css`: dedicated `/genie` page with chat, actual tool trace, real recommendation cards, constraint chips, live shared cart panel, preview card, single/double approval cards, receipts, existing-order tracking links, cancellation card/approval and responsive/accessible states.
+- `src/app/site-header.tsx`, `src/app/globals.css`, `src/app/symbols.tsx`: route-aware header links, desktop `Genie chat` navigation and compact `Genie` entry when the existing main nav collapses; added spark icon. The compact entry was added after local browser inspection showed the existing nav is hidden at 800px/tablet widths; it now appears there without horizontal overflow.
+- `src/chat/orchestration.ts`, `src/chat/events.ts`, `src/chat/sse.ts`, `src/chat/handler.ts`: optional bounded `recommendations` on validated `tool_completed` search/menu results, derived only from real commerce output and validated by the SSE parser.
+- `test/genie-frontend.test.ts` (19 tests) and `test/streaming.test.ts` (one real-MCP recommendation test): focused coverage for auth/input, one-shot streaming/no replay, SSE dedup/terminal states, malformed/aborted streams, redaction/plain text, constraints, recommendation cards, cart sync, approval separation/duplicate clicks, uncertain/stale/stage recovery, cancellation flows, client request bodies and fragmented streams.
+- `README.md`, `ARCHITECTURE.md`: documented the Phase 4.7 UI architecture, API usage, security boundaries, locally verified flow, side effects and remaining limits; Freebuff is recorded as the coding agent.
+
+### Evidence checked
+- Offline tests: `npm test` passed 318 unit/API tests (20 new; baseline 298); `npm run test:data` passed 27. Total 345 tests passed.
+- `npm run typecheck` exit 0; `npm run lint` exit 0 with no warnings; `npm run build` exit 0 with `/genie` built as a static route; `npm run test:data` exit 0; `git diff --check` exit 0 (CRLF notices only); `git status --short` shows only intended Phase 4.7 files. `npm audit --omit=dev` exit 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
+- Local runtime used a mocked streaming LLM on `127.0.0.1:3199`, Next dev on port `3118` with `ORDER_SIMULATION_SPEED=1`, the real local MCP endpoint and the development Neon branch. Live OpenRouter requests: 0. No production database or hosted deployment was touched.
+- Browser checks in the OpenCode in-app browser (default 800px CSS viewport): a freshly signed-up local `phase47-ui-*@example.test` account signed in and loaded `/genie`; the starter prompt rendered safe real tool summaries and 9 real recommendation cards (Rava Upma etc. with price, ETA, diet, spice and declared allergens); explicit `Add 1 of D2107` updated the shared cart to 1 x Rava Upma (INR 272.00); preview showed stage/expiry/1 approval and no order; single approval placed one simulated order with its actual receipt and emptied the cart; Track order opened the existing tracking dialog; chat `Track order` showed the real status; cancellation request created a card only and explicit approval then displayed server-confirmed `Cancelled` with timeline; the high-value flow with 8 x Rava Upma (INR 2,176.00) showed 2 separate approvals, the first click produced only the separate second-approval card with zero receipts and unchanged cart, and the second click placed one order and emptied the cart. No `apr_`, `pat_`, confirmation, second-approval, idempotency or raw order-token values appeared in the rendered body.
+- Header check at 800px: the existing main nav was hidden by the site CSS, so a compact `Genie` link was added and verified visible and navigable to `/genie` without horizontal overflow. The 390px layout was covered by CSS review and existing responsive rules, not by live device emulation in this run.
+- Local side effects: one `phase47-ui-*@example.test` development account and 2 simulated orders (1 CANCELLED, 1 PLACED) created through the real approval path; shared cart ended empty. No order was created by preview or by the cancellation request.
+
+### Remaining
+- Phase 4.8/hardening: a real 390px device/emulator pass, hosted Vercel deployment check, production migration, live OpenRouter evaluation and the `npm run eval` suite remain unverified here. The existing `mysql2` audit advisory still exits 1 until a controlled Prisma upgrade is reviewed; no forced fix was applied.
+- The approval rate limiter remains process-local, expired `ChatApproval` rows have no cleanup job, and the browser click is an application approval action rather than proof of physical human identity. Payments/delivery remain simulated per the project scope.
+
+Proposed commit — `Add Genie chat frontend, approval cards and live shared cart`

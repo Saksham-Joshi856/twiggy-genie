@@ -63,6 +63,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .location-pill span { display: grid; gap: 1px; color: #26221f; line-height: 1.15; }
 .location-pill strong { font-size: 12px; }
 .location-pill small { color: #756b63; font-size: 10px; }
+.genie-quick-link {
+  display: none;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #eadfd2;
+  border-radius: 13px;
+  background: #fff;
+  padding: 0 10px;
+  color: #bd5c0b;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+.genie-quick-link:hover, .genie-quick-link:focus-visible { border-color: #e87916; color: #26221f; }
+.genie-quick-link:focus-visible { outline: 2px solid #e87916; outline-offset: 2px; }
 
 .hero { display: grid; min-height: 540px; grid-template-columns: minmax(0, 1.02fr) minmax(380px, .98fr); align-items: center; gap: 54px; padding-block: 48px 54px; }
 .hero-copy { max-width: 560px; padding-block: 16px; }
@@ -304,6 +322,16 @@ input { accent-color: #e87916; }
 .account-dialog form button[type=button], .profile-summary { color: #933e08; cursor: pointer; }
 .profile-summary { text-align: left; font-size: 13px; }
 @media (max-width: 920px) { .site-header .main-nav { display: none; } }
+/* The main nav collapses on smaller screens; keep Genie one tap away. */
+@media (max-width: 920px) { .site-header .genie-quick-link { display: inline-flex; } }
+@media (min-width: 921px) and (max-width: 1080px) {
+  .site-header:has(.orders-open) .genie-quick-link { display: inline-flex; }
+}
+@media (max-width: 430px) {
+  .site-header .genie-quick-link { width: 36px; min-height: 38px; padding: 0; }
+  .site-header .genie-quick-link span { display: none; }
+  .site-header .account-tools:has(.orders-open) { gap: 6px; }
+}
 @media (max-width: 465px) { .account-tools .location-pill { display: none; } }
 
 .account-dialog form[hidden] { display: none; }
