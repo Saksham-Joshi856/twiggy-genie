@@ -157,7 +157,7 @@ export type ExplicitQuantity =
 
 export function parseExplicitQuantity(message: string): ExplicitQuantity {
   const patterns = [
-    /\b(?:add|put|include)\s+(?:me\s+)?(?:qty\s*)?(\d{1,4}|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\b/i,
+    /\b(?:add|put|include|order|buy|purchase)\s+(?:me\s+)?(?:qty\s*)?(\d{1,4}|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\b/i,
     /\b(?:quantity|qty)\s*(?:of|:|=)?\s*(\d{1,4})\b/i,
     /\b(\d{1,3})\s*(?:x|×)\b/i
   ];
@@ -174,14 +174,25 @@ export function parseExplicitQuantity(message: string): ExplicitQuantity {
 
 export function hasExplicitCartMutationRequest(message: string): boolean {
   const lower = message.toLowerCase();
-  const verb = /\b(?:add|put|include)\b/.test(lower);
+  // Quoted text is not an authorization to mutate the cart.
+  const unquoted = lower.replace(/"[^"]*"|'[^']*'/g, " ");
+  // Negated requests are never authorization.
+  if (/\b(?:do\s+not|don't|cannot|can't|won't|will\s+not|not|never|no|without|avoid|excluding)\b[^.!?]{0,40}\b(?:add|put|include|order|buy|purchase)\b/.test(unquoted)) {
+    return false;
+  }
+  // Hypothetical or informational requests are not authorization.
+  if (/\b(?:if|unless|suppose|assuming|maybe|perhaps|what\s+if)\b/.test(unquoted)) return false;
+  if (/\b(?:how|status|track|history)\b/.test(unquoted) && !/\b(?:please|can you|could you|would you|will you)\b/.test(unquoted)) {
+    return false;
+  }
+  const verb = /\b(?:add|put|include|order|buy|purchase)\b/.test(unquoted);
   if (!verb) return false;
-  const politeRequest = /\b(?:please|can you|could you|would you|will you)\s+(?:add|put|include)\b/.test(lower);
-  const recommendationQuestion = /\b(?:recommend|suggest|which|what should|should i)\b/.test(lower);
-  if (recommendationQuestion && !politeRequest && !/^(?:add|put|include)\b/.test(lower)) return false;
-  const cartWord = /\b(?:cart|basket|bag)\b/.test(lower);
+  const politeRequest = /\b(?:please|can you|could you|would you|will you)\s+(?:add|put|include|order|buy|purchase)\b/.test(unquoted);
+  const recommendationQuestion = /\b(?:recommend|suggest|which|what should|should i)\b/.test(unquoted);
+  if (recommendationQuestion && !politeRequest && !/^(?:add|put|include|order|buy|purchase)\b/.test(unquoted.trim())) return false;
+  const cartWord = /\b(?:cart|basket|bag)\b/.test(unquoted);
   const quantity = parseExplicitQuantity(message).kind !== "none";
-  const ordinal = /\b(?:first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th)\b/.test(lower);
+  const ordinal = /\b(?:first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th)\b/.test(unquoted);
   return cartWord || quantity || ordinal;
 }
 

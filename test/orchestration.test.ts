@@ -9,7 +9,7 @@ import { handleChat, MAX_LLM_CALLS, MAX_TOOL_STEPS, type ChatDeps } from "../src
 import { createMemoryConversationStore, type ConversationStore, type LastSearchDish } from "../src/chat/conversations.ts";
 import { McpClientError, type McpClient } from "../src/mcp/client.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
-import { sanitizeForwardArgs } from "../src/chat/orchestration.ts";
+import { sanitizeForwardArgs, hasExplicitCartMutationRequest } from "../src/chat/orchestration.ts";
 import { cartForStore, checkoutForStore, createMemoryStore, ordersForStore, servicesFor } from "./mcp-fixture.ts";
 
 const ORIGIN = "https://example.test";
@@ -973,4 +973,24 @@ test("orchestration: six tool steps and explicit LLM request budgets are enforce
   assert.equal(requestLimit.res.status, 429);
   assert.equal(requestLimit.body.error.code, "CHAT_STEP_LIMIT");
   assert.equal(requestLimit.capture.length, MAX_LLM_CALLS);
+});
+
+test("orchestration: natural-language purchase request authorizes cart mutation", () => {
+  assert.equal(hasExplicitCartMutationRequest("Order 10 paneer biryanis for the office."), true);
+  assert.equal(hasExplicitCartMutationRequest("Order 10 paneer biryanis"), true);
+  assert.equal(hasExplicitCartMutationRequest("Buy two masala dosas"), true);
+  assert.equal(hasExplicitCartMutationRequest("Purchase 3 veg pastas for lunch"), true);
+  assert.equal(hasExplicitCartMutationRequest("Please order 5 paneer biryanis"), true);
+  assert.equal(hasExplicitCartMutationRequest("Can you order 2 dosas for me?"), true);
+});
+
+test("orchestration: negated, hypothetical, quoted and informational order requests do not authorize", () => {
+  assert.equal(hasExplicitCartMutationRequest("Don't order 10 paneer biryanis"), false);
+  assert.equal(hasExplicitCartMutationRequest("Do not order 10 paneer biryanis"), false);
+  assert.equal(hasExplicitCartMutationRequest("If I order 10 paneer biryanis, what happens?"), false);
+  assert.equal(hasExplicitCartMutationRequest("He said \"order 10 paneer biryanis\""), false);
+  assert.equal(hasExplicitCartMutationRequest("How do I order 10 paneer biryanis?"), false);
+  assert.equal(hasExplicitCartMutationRequest("Order status"), false);
+  assert.equal(hasExplicitCartMutationRequest("I am not ordering 10 paneer biryanis"), false);
+  assert.equal(hasExplicitCartMutationRequest("Should I order 10 paneer biryanis?"), false);
 });
