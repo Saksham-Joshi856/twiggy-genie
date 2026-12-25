@@ -333,3 +333,74 @@ test("authenticated identity stays isolated across users and ignores client-supp
   assert.equal(seenDigests[1].hash, digest(second.pat));
   assert.equal(seenDigests[2].hash, digest(evalToken));
 });
+
+const evalProfile = { city: "Bengaluru" as const, diet: "veg" as const, allergens: ["peanut"] as const, budgetPaise: 30000, deliveryAddress: "Bengaluru Gate 1", maxDeliveryMinutes: null };
+
+async function mintDelegatedEvalCredential(store: AccountStore, users: Map<string, any>, sessions: Map<string, any>) {
+  const pat = "pat_" + randomBytes(32).toString("base64url");
+  const patHash = digest(pat);
+  const evalToken = "eval_" + randomBytes(32).toString("base64url");
+  await store.evaluate(evalProfile as any, {
+    kind: "EVALUATION",
+    tokenHash: digest(evalToken),
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000)
+  });
+  const userId = [...users.keys()].filter((key) => key.startsWith("eval-user-")).pop()!;
+  const info = await store.createPersonal(userId, {
+    kind: "PERSONAL",
+    tokenHash: patHash,
+    expiresAt: new Date(Date.now() + 60 * 1000)
+  }, "Genie chat");
+  sessions.set(patHash, {
+    ...sessions.get(patHash),
+    id: userId,
+    info,
+    expiresAt: new Date(Date.now() + 60 * 1000)
+  });
+  return { userId, pat, info };
+}
+
+test("delegated evaluation credential authenticates to MCP", async () => {
+  const { store, users, sessions } = createMemoryStore();
+  const { pat } = await mintDelegatedEvalCredential(store, users, sessions);
+  const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
+  assert.equal(res.status, 200);
+});
+
+test("expired delegated evaluation credential is rejected", async () => {
+  const { store, users, sessions } = createMemoryStore();
+  const { pat } = await mintDelegatedEvalCredential(store, users, sessions);
+  const expiredHash = digest(pat);
+  sessions.get(expiredHash)!.expiresAt = new Date(Date.now() - 1000);
+  const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
+  assert.equal(res.status, 401);
+});
+
+test("revoked delegated evaluation credential is rejected", async () => {
+  const { store, users, sessions } = createMemoryStore();
+  const { pat, userId, info } = await mintDelegatedEvalCredential(store, users, sessions);
+  assert.equal(await store.revokePersonal(userId, info.id), true);
+  const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
+  assert.equal(res.status, 401);
+});
+
+test("delegated evaluation credential cannot resolve to another account", async () => {
+  const { store, users, sessions } = createMemoryStore();
+  const first = await mintDelegatedEvalCredential(store, users, sessions);
+  await mintDelegatedEvalCredential(store, users, sessions);
+  const resolved = await store.resolve(digest(first.pat), "PERSONAL");
+  assert.equal(resolved?.id, first.userId);
+});
+
+test("invalid delegated evaluation credential is rejected", async () => {
+  const { store } = createMemoryStore();
+  const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer pat_" + randomBytes(32).toString("base64url") }), store, mcpServices);
+  assert.equal(res.status, 401);
+});
+
+test("normal user MCP authentication still works", async () => {
+  const { store } = createMemoryStore();
+  const { pat } = await signupAndMintPersonal(store, "normal@example.test", "Pune");
+  const res = await handleMcpRequest(mcpInitRequest({ authorization: "Bearer " + pat }), store, mcpServices);
+  assert.equal(res.status, 200);
+});

@@ -87,9 +87,12 @@ export const accounts: AccountStore = {
     return result.count === 1;
   },
   async resolve(tokenHash, kind) {
+    const accountTypes = kind === "EVALUATION"
+      ? ["EVALUATION" as const]
+      : ["REGISTERED" as const, "EVALUATION" as const];
     const match = await getPrisma().accessToken.findFirst({
       where: { tokenHash, kind, revokedAt: null, expiresAt: { gt: new Date() },
-        user: { accountType: kind === "EVALUATION" ? "EVALUATION" : "REGISTERED" } },
+        user: { accountType: { in: accountTypes } } },
       select: { user: { select: publicFields } }
     });
     return match && identity(match.user);
