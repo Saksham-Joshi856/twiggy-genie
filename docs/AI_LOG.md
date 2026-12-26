@@ -1,7 +1,82 @@
 # AI usage and review log
 
-Keep this history in the README for submission. Distinguish automated
-tests from personal review. Never record credentials or real user data.
+This is the engineering record for Twiggy Genie, India AI Open Challenge, AI Engineer Build Round 2. The detailed entries below retain what was known at each step. A statement that work “remained” in an earlier entry describes that date, not the final state. The [brief](BRIEF.md), [execution guide](EXECUTION.md), [README](../README.md), [architecture](../ARCHITECTURE.md), [evaluation report](EVALUATION.md), Git history, and preserved artifacts provide the current cross-checks.
+
+**Evidence rule:** Git identifies commit authors. It cannot establish who typed each line. The log distinguishes automated tests, mocked providers, live calls, hosted browser actions and Saksham's checks. The [evaluation report](EVALUATION.md) includes per-intent results, hosted observations and original file hashes. Raw evidence stays local.
+
+## AI tools and human responsibility
+
+| Tool or role | Supported use | Evidence boundary |
+| --- | --- | --- |
+| Codex | Early planning, TypeScript commerce/auth/data work, tests, debugging and documentation; Phase 6.1–6.3 documentation assistance | The original entries below identify Codex on the dated tasks. Do not infer that it authored every later commit. |
+| v0 | Discovery homepage redesign and visual starting point | Git commit `058636a` is authored by v0 and was merged in `835c260`. This is UI generation evidence, not proof of later v0 work. |
+| Freebuff | Named coding agent for restaurant/MCP services, OpenRouter adapter, orchestration, SSE, approvals and Genie frontend | The original Phase 3.2–4.7 entries name Freebuff. |
+| Antigravity | MCP foundation and Phase 4.8 production integration/audit and diagnostic work | Named in Phase 3.1 and 4.8 entries. |
+| OpenRouter free model | Runtime Genie reasoning and native tool-call proposals; recorded model: `nvidia/nemotron-3.5-super-vl:free` | Application provider and live evaluation evidence. This is runtime behavior, not a coding agent. |
+
+The project owner, Saksham, set the problem and phase scope, selected the accepted architecture and v0 starting design, reviewed proposed work and test evidence, and controlled Git commits and deployment. The historical log records him applying verified Neon migrations, checking demo accounts and browser flows, managing Vercel configuration, and authorizing simulated hosted checkout actions. The later task requests state that Phases 6.1, 6.2 and 6.3 were reviewed and accepted. These facts do **not** establish that he manually wrote the code or operated every evaluation command. The [checkpoint audit](EVALUATION.md#11-infrastructure-failure-analysis) explicitly leaves the operator of four PowerShell resume invocations unknown. Final submission decisions remain his.
+
+## Controlled development workflow and prompts
+
+The recorded working loop was: read the brief and current code → define one phase and its acceptance check → give a coding agent a bounded task → inspect its changes and report → run offline and, when authorized, local or hosted checks → correct observed defects → have Saksham review the step → commit or deploy only under his direction. Some entries record checks before the owner review, so this is a workflow pattern, not a claim that every phase used the exact same order. Separate phases and file boundaries kept a cart fix, MCP endpoint, chat change, deployment action, and evaluation artifact from being silently combined.
+
+The tracked [AGENTS.md](../AGENTS.md) is a persistent instruction source, **not** a transcript of every historical prompt. Representative verbatim excerpts are “Work on one task at a time” and “Never invent results, approvals or past work.” It also requires preserving local edits, keeping money in integer paise, using shared commerce services, protecting credentials, reviewing migration targets, and stopping for human review. The Phase 6.3 request expressly permits only this log to change and forbids live evaluation, orders, commits and deployment. These examples show scope, acceptance, test, stop, and authorization constraints; no missing historical prompt is reconstructed here.
+
+## Chronology at a glance
+
+| Date and phase | Outcome and documented AI assistance | Commit or evidence |
+| --- | --- | --- |
+| 21 Dec · foundation and catalogue | Codex assisted with initial food rules, official v1 loader, search, tests and Prisma/Neon setup; v0 redesigned the discovery page. | `c672c7f`–`9551b2a`; v0 `058636a`, merge `835c260` |
+| 22–23 Dec · accounts, cart, orders | Codex-assisted account/profile work, owner-scoped cart, frozen preview, idempotent placement and order simulator; Saksham's local and hosted checks are recorded below. | `f7982e0`–`7e9444a` |
+| 23–24 Dec · remote MCP | Antigravity built the foundation; Freebuff implemented commerce-backed tools and hardening. Eight tools and remote smoke checks followed. | `3dddba7`–`8c963c6` |
+| 24–25 Dec · LLM and Genie | Freebuff's recorded work covers OpenRouter, controlled tools, SSE, approvals and frontend; the preserved Phase 4.2–4.3 entries record AI changes without naming a specific agent. Antigravity's Phase 4.8 work records production integration and diagnostics. | `2cec44a`–`e396433` |
+| 25–26 Dec · evaluation implementation | Runner, evaluator authentication fix, checkpoint/resume, response evidence and confirmed-violation accounting were added. The original entries stop at the runner; continuation is appended below. | `3b2380a`, `ba023d1`, `636d229`, `7abb111`, `e1ef103` |
+| 26 Dec · live evaluation and evidence | The primary run covered 25 intents. A separate run recovered IDs 9 and 10. The hosted browser exercise included one approved simulated order. | [Primary results](EVALUATION.md#8-complete-25-intent-results-table), [recovery](EVALUATION.md#13-recovery-results), [hosted workflow](EVALUATION.md#17-hosted-end-to-end-verification) |
+| 26 Dec · documentation and validation | Saksham reviewed Phases 6.1–6.3. Phase 6.4A validated the frozen application. Phase 6.4B prepared the public documents. | [Validation](EVALUATION.md#18-automated-test-evidence), [dependency review](../ARCHITECTURE.md#dependency-review) |
+
+## Engineering decisions and rationale
+
+“Recorded” means the brief, tracked instructions, phase entry, code or artifact documents the decision. “Review synthesis” is a present explanation of an implemented choice, not a claimed historical quotation from the owner.
+
+| Decision | Rationale and status |
+| --- | --- |
+| Shared deterministic commerce services | Recorded: search, cart, REST and MCP reuse `foodConflict`, `quoteCart` and checkout policy so model wording cannot decide price, diet, declared-allergen or ETA eligibility. |
+| Remote MCP | Recorded in the challenge contract and phases: external clients and Genie use the same eight authenticated tools; the LLM gets no direct database connection. |
+| Integer paise | Recorded: parse rupees at input, then preserve exact strict “under” versus inclusive “up to” boundaries. |
+| Persistent conversation constraints | Recorded: follow-up turns retain temporary restrictions in a versioned conversation; saved profile limits can only be tightened by chat. Visible browser transcript still resets on reload. |
+| Short-lived delegated credentials | Recorded: Genie mints owner-bound MCP credentials for individual requests and revokes them afterward; expiration backs up cleanup. |
+| Separate approval endpoints | Recorded: the model cannot call placement/cancellation through normal chat. A web-session action checks owner, Origin, preview and stage before the server calls MCP. |
+| Double approval above Rs. 2,000 | Required by the brief and implemented with a separate second action; exactly Rs. 2,000 needs one approval. |
+| Idempotent placement | Recorded: stable key, consumed preview and owner/cart rechecks prevent a repeated approval from creating a second order. |
+| Tool and request limits | Recorded: bounded tool rounds, provider/MCP timeouts and chat deadline contain cost and stalled requests; free-tier limits remain an availability constraint. |
+| Validated assistant final response | Recorded after a malformed live response: unusable structured text falls back to a summary of validated tool results, without a new LLM call or mutation retry. |
+| Fixed-25 evaluation | Recorded: deterministic intent IDs 1–25 create a stable primary denominator. The official 13/25 result is preserved. |
+| Separate blocked-case recovery | Recorded: recovery used its own directory for IDs 9 and 10, leaving the primary six blocked results unchanged. |
+| Final code freeze | Current owner direction: documentation phases do not change app code, prompts, validators, environment or evidence. This is a review safeguard, not a historical implementation claim. |
+
+## Debugging and evidence case studies
+
+1. **Evaluation identity and delegated MCP auth.** Problem: the evaluator's chat delegated a personal-kind MCP credential, but the database resolver allowed that kind only for registered accounts. Investigation: `ba023d1` changed the account-kind predicate while retaining token-kind, expiry and owner checks. Decision/correction: allow a personal delegated credential for either registered or evaluation users, and keep evaluation-kind credentials scoped to evaluation users. Evidence: six focused MCP-auth regressions cover success, expiry, revocation, foreign ownership, invalid token and normal-user compatibility. The record does not establish who typed the fix.
+2. **Malformed replies and placeholder search values.** Problem: a model emitted placeholder `None` search filters and later an incomplete `{"reply":` fragment. Investigation: the Phase 4.8 notes trace the filters and final response through orchestration, provider parsing, persistence and SSE. Correction: `69d9c1f` filters placeholder optional search text; `e396433` adds final-response validation, deterministic fallback and spice interpretation with regressions. Evidence is local/live workflow plus tests; the older Phase 4.8 hosted `MCP_CONNECTION_FAILED` note describes that point in time, not the later hosted demonstration.
+3. **Evaluation observability.** Problem: missing reply, finish-reason and tool evidence could turn an unverifiable answer into an apparent success, while usage coverage was partial. Correction: `636d229` and `e1ef103` add result fields, checkpoint/resume checks and separate confirmed violations from missing evidence. Evidence: evaluation tests and the primary report's five guardrail validation failures with **zero confirmed** violations. Missing evidence remains a failure; this is not 100% safety compliance.
+4. **Rate limits, checkpoints and timeout.** Problem: the primary run had five `LLM_RATE_LIMITED` cases and intent 21 timed out. The [checkpoint audit](EVALUATION.md#11-infrastructure-failure-analysis) found four separate PowerShell `--resume` invocations that each advanced one blocked case; their operator is unknown. Decision/mitigation: preserve the available snapshots and completed primary archive, stop on blocked calls per invocation, then recover only IDs 9 and 10 in a separate directory with pacing and a two-chat-request budget. Evidence: two recovery passes and four unresolved blocked IDs. The root cause of intent 21's client timeout remains unknown.
+5. **Hosted checkout and late cancellation.** Problem to verify: whether a cart's stricter limit survives reload, and whether explicit approval prevents premature orders. The [hosted record](EVALUATION.md#17-hosted-end-to-end-verification) shows Rs. 500 saved budget versus effective Rs. 299.99, a persisted Rs. 272 cart, zero orders before approval, and exactly one simulated order after an owner-authorized click. The visible chat reset on reload. Tracking reached delivered; cancellation returned `TOO_LATE_TO_CANCEL`. This verifies a refusal after the cutoff, not successful hosted cancellation or hosted approval replay.
+
+## Validation, evaluation and responsible use
+
+In Phase 6.4A, **358 application tests and 27 official-data checks passed (385 total)**. The 27 checks require the organizer's local files. The full typecheck, lint and production build passed. The earlier route-generation `EPERM` is documented below with the successful remediation. The [dependency audit](../ARCHITECTURE.md#dependency-review) still reports two high-severity entries for a single `mysql2` advisory.
+
+Automated success is separate from model performance. The [provisional evaluation report](EVALUATION.md) records the primary **25 attempted / 13 passed / 6 failed / 6 blocked = 52% official success**. Recovery attempted two blocked cases and passed both; the supplementary view is **15 passed / 6 failed / 4 unresolved blocked = 60%**. Unresolved IDs are **11, 12, 13 and 21**. Twelve of 25 primary cases lack provider usage data. No confirmed safety violation was observed, but five guardrail-checked intents failed for missing evidence and blocked cases offer no compliance proof. The [recorded hashes](EVALUATION.md#22-evidence-directory-references) match the preserved primary archive.
+
+Generated code and suggestions were reviewed against the named contract, regression tests and actual runtime evidence before acceptance. Catalogue text was treated as untrusted; diet, allergen, budget, approval and ownership rules live in code. Credentials, raw dataset, generated clients and private account details stay out of Git. Simulated transactions required explicit authorization. Free-model limits, incomplete responses, timeouts and validator limitations are reported as failures or unknowns rather than replaced with invented success.
+
+## AI walkthrough topics for the owner
+
+Be prepared to explain from code and evidence: why remote MCP serves both Genie and external clients; how browser, evaluation, personal and delegated identities differ; why the six chat tools cannot place or cancel; how shared quotes enforce saved and temporary constraints in integer paise; why preview and second approval are separate actions; how cart versions, consumed confirmations and idempotency prevent duplicate orders; how tool events and buffered final text reach the UI; how the fixed-25 denominator and separate recovery preserve honest results; what the auth, malformed-response and rate-limit cases taught; and which limits remain (declared allergen tags, free-model availability, visible transcript reset, per-process throttling, unverified hosted cancellation/replay). As retrospective improvements, verify deployment identity, capture complete usage and finish evidence, improve rate-limit pacing, and test hosted cancellation and approval replay under controlled timing. These are review topics, not a fabricated personal script.
+
+## Detailed chronological entries
+
+The original entries below retain their time-specific results and pending work. Account, database endpoint, order and approval identifiers have been omitted from the public log. Later entries record subsequent outcomes.
 
 ## Existing implementation
 
@@ -519,7 +594,7 @@ An initial `npm run typecheck` caught an inferred `{ cookie?: undefined }`
 union in `test/mcp-auth.test.ts`; typing the array explicitly resolved it.
 In the automated suite, 114 unit/API tests (including 14 new MCP tests),
 27 data tests, `typecheck`, `lint` and `next build` passed. `npm audit --omit=dev`
-reported two existing high-severity advisories on `prisma -> mysql2@3.24.4`
+reported two high-severity entries for one advisory on `prisma -> mysql2@3.24.4`
 and none on `@modelcontextprotocol/sdk@1.32.3`. Live deployment, local
 manual `dev` server MCP requests, MCP Inspector verification and Phase 3.2
 commerce tools remain pending Saksham's review.
@@ -860,8 +935,8 @@ with the known two high entries from the `mysql2` advisory
 GHSA-f763-mv98-7rv9 through the Prisma CLI; no upgrade or `npm audit fix
 --force` was run. `git status --short` shows only the Phase 3.6 files.
 
-Local runtime verification used the development `.env` database (host
-`ep-dark-leaf-birkh0kn`, separate from the `.env.release` endpoint) with the
+Local runtime verification used the development database,
+separate from the release database, with the
 development `ORDER_SIMULATION_SPEED=10` and a fresh development server on
 `127.0.0.1:59031` (port checked free first). One fresh evaluation account
 (Bengaluru, vegetarian, excludes peanut, ₹1000) was created. Raw bearer
@@ -960,8 +1035,8 @@ Automated checks on Node 24.24.0: `npm test` passed 191 unit/API tests (11 new),
 Phase 3.7 files. The new tests reuse the existing MCP SDK-client fixture and
 real pure commerce/checkout/order rules; no rule being tested is mocked away.
 
-Local runtime verification used the development `.env` database (host
-`ep-dark-leaf-birkh0kn`, database `neondb`, never `.env.release`) with a
+Local runtime verification used the development database
+and a
 fresh isolated development server on `127.0.0.1:59041`; an unrelated
 development server already held port 59031 and was left running. Two fresh
 evaluation accounts (Bengaluru, vegetarian, excludes peanut, ₹1000) were
@@ -1163,7 +1238,7 @@ Freebuff implemented Phase 4.4 from baseline `6a57495`. The working tree was cle
 
 ### Evidence checked
 - Offline tests: `npm test` 263 tests passed after additions; catalogue tests 27 passed.
-- Local workflow on port 3100 against the development Neon target `ep-dark-leaf-birkh0kn-pooler.../neondb`: search constraints, actual cart persistence, safe preview with no order, and blocked placement/cancellation passed. No live OpenRouter request was made.
+- Local workflow on port 3100 against the development Neon target: search constraints, actual cart persistence, safe preview with no order, and blocked placement/cancellation passed. No live OpenRouter request was made.
 - EMPTY_RESPONSE investigation offline: tool-call-only null content is accepted; null/reasoning-only final text after a successful tool returns a deterministic summary; no tool data returns `EMPTY_RESPONSE`. Live verification remains pending quota.
 - 60-second credential: the 55-second request deadline stays inside its lifetime; every MCP call checks expiry; cleanup revokes the credential and closes the client.
 
@@ -1190,7 +1265,7 @@ Freebuff implemented Phase 4.5 from baseline `a943b4b`. The working tree was cle
 - Offline tests: `npm test` passed 281 unit/API tests (18 new; baseline 263), `npm run test:data` passed 27. Total 308 tests passed.
 - `npm run typecheck` exited 0, `npm run lint` exited 0, `npm run build` exited 0, `git diff --check` exited 0, `git status --short` shows only intended Phase 4.5 files.
 - `npm audit --omit=dev` exited 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
-- Local runtime on port 3101 (port 3100 was already in use) against development Neon target `ep-dark-leaf-birkh0kn-pooler.../neondb`: streamed search with constraints, live `tool_started` before the real MCP add call completed, safe `tool_completed`, progressive assistant deltas, Safe cart update matching REST cart, valid `preview_ready`, blocked placement/cancellation, no order created, terminal `done`, persisted final messages, delegated credential cleanup and a provider 429 SSE error without `done` all passed. No live OpenRouter request was made; 0 orders were created.
+- Local runtime on port 3101 (port 3100 was already in use) against development Neon target: streamed search with constraints, live `tool_started` before the real MCP add call completed, safe `tool_completed`, progressive assistant deltas, Safe cart update matching REST cart, valid `preview_ready`, blocked placement/cancellation, no order created, terminal `done`, persisted final messages, delegated credential cleanup and a provider 429 SSE error without `done` all passed. No live OpenRouter request was made; 0 orders were created.
 - `test/streaming.test.ts` additionally covers SSE junk/UTF-8 fragmentation, parser chunking, malformed provider/tool streams, duplicate add prevention, conversation conflict, client disconnect after mutation, timeout and deadline paths, and reasoning/credential redaction.
 
 ### Remaining
@@ -1205,7 +1280,7 @@ Proposed commit — `Add streaming Genie chat and visible tool execution events`
 Freebuff implemented Phase 4.6 from baseline `d6d5d17`. The working tree was clean and the baseline passed 281 unit/API and 27 catalogue tests.
 
 ### What changed
-- `prisma/schema.prisma` and `prisma/migrations/20261225090000_chat_approvals`: added `ChatApproval` and `ApprovalKind`/`ApprovalState` enums, owner/conversation/preview foreign keys, indexes and a kind/field check. The migration was presented and then applied only to the development Neon branch `ep-dark-leaf-birkh0kn.../neondb` after verifying the target; `prisma migrate status` reports 8 migrations applied.
+- `prisma/schema.prisma` and `prisma/migrations/20261225090000_chat_approvals`: added `ChatApproval` and `ApprovalKind`/`ApprovalState` enums, owner/conversation/preview foreign keys, indexes and a kind/field check. The migration was presented and then applied only to the development Neon branch after verifying the target; `prisma migrate status` reports 8 migrations applied.
 - `src/commerce/approvals.ts`: shared stages, safe snapshot/view/receipt/tracked-order types, constraint comparison and result shapes.
 - `src/approvals/store.ts` and `src/approvals/prisma-store.ts`: approval store interface, memory store for offline tests and the production Prisma implementation.
 - `src/approvals/service.ts`: preview approval registration, single and double order approval, cancellation request/approval, stable persisted idempotency key, stage guard, expiry/constraint/stale/uncertain handling, MCP execution with the separate approval allowlist, and credential/client cleanup.
@@ -1221,7 +1296,7 @@ Freebuff implemented Phase 4.6 from baseline `d6d5d17`. The working tree was cle
 ### Evidence checked
 - Offline tests: `npm test` passed 298 unit/API tests (17 new; baseline 281), `npm run test:data` passed 27. Total 325 tests passed.
 - `npm run typecheck` exit 0, `npm run lint` exit 0 with no warnings, `npm run build` exit 0, `git diff --check` exit 0, `npx prisma validate` exit 0, `npx prisma migrate status` up to date with 8 migrations. `git status --short` shows only intended Phase 4.6 files. `npm audit --omit=dev` exits 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
-- Local runtime on port 3112 with a mocked streaming LLM, real local MCP and development Neon: A-P single approval/cancellation passed, including zero orders before approval, one order after approval, repeat replay, empty cart, cancellation request with no early cancellation, actual CANCELLED status and one cancellation timeline event. High-value flowed through premature second rejection, first approval with zero orders, repeated first approval with zero orders, explicit second approval creating one order and repeated final approval with no duplicate. One transient `GET /api/cart` 503 from Neon connection acquisition was retried by the script and then succeeded; a direct read also succeeded and it was not treated as a product failure. Final run side effects: 2 accounts, 2 simulated orders (1 CANCELLED, 1 PLACED), 2 previews, 3 approvals, 2 conversations, 12 messages, 12 delegated tokens created and revoked, 0 active chat tokens. Earlier attempts left 4 more accounts, 3 orders, 3 previews, 5 approvals and one cart with 6×D2110. Total left in development Neon: 6 `phase46-*@example.test` accounts, 5 simulated orders (3 CANCELLED, 2 PLACED), 5 previews, 8 approvals. Live OpenRouter requests: 0. No production database or production simulation speed was changed.
+- Local runtime on port 3112 with a mocked streaming LLM, real local MCP and development Neon: A-P single approval/cancellation passed, including zero orders before approval, one order after approval, repeat replay, empty cart, cancellation request with no early cancellation, actual CANCELLED status and one cancellation timeline event. High-value flowed through premature second rejection, first approval with zero orders, repeated first approval with zero orders, explicit second approval creating one order and repeated final approval with no duplicate. One transient `GET /api/cart` 503 from Neon connection acquisition was retried by the script and then succeeded; a direct read also succeeded and it was not treated as a product failure. Final run side effects: 2 accounts, 2 simulated orders (1 CANCELLED, 1 PLACED), 2 previews, 3 approvals, 2 conversations, 12 messages, 12 delegated tokens created and revoked, 0 active chat tokens. Earlier attempts left 4 more accounts, 3 orders, 3 previews, 5 approvals and one cart with 6×D2110. Total left in development Neon: 6 test accounts, 5 simulated orders (3 CANCELLED, 2 PLACED), 5 previews, 8 approvals. Live OpenRouter requests: 0. No production database or production simulation speed was changed.
 - Approval responses were checked for `Cache-Control: private, no-store`, no raw `ord_`/`pat_` values, no confirmation/idempotency/second-approval fields, no test delivery address and no delegated token leakage. The model context and preview SSE event were checked for no approval reference or raw confirmation data.
 
 ### Remaining
@@ -1252,9 +1327,9 @@ Freebuff implemented Phase 4.7 from baseline `98beed5` (Phase 4.6). The working 
 - Offline tests: `npm test` passed 318 unit/API tests (20 new; baseline 298); `npm run test:data` passed 27. Total 345 tests passed.
 - `npm run typecheck` exit 0; `npm run lint` exit 0 with no warnings; `npm run build` exit 0 with `/genie` built as a static route; `npm run test:data` exit 0; `git diff --check` exit 0 (CRLF notices only); `git status --short` shows only intended Phase 4.7 files. `npm audit --omit=dev` exit 1 with the known two high `mysql2` entries (`GHSA-f763-mv98-7rv9`); no `npm audit fix --force` was run.
 - Local runtime used a mocked streaming LLM on `127.0.0.1:3199`, Next dev on port `3118` with `ORDER_SIMULATION_SPEED=1`, the real local MCP endpoint and the development Neon branch. Live OpenRouter requests: 0. No production database or hosted deployment was touched.
-- Browser checks in the OpenCode in-app browser (default 800px CSS viewport): a freshly signed-up local `phase47-ui-*@example.test` account signed in and loaded `/genie`; the starter prompt rendered safe real tool summaries and 9 real recommendation cards (Rava Upma etc. with price, ETA, diet, spice and declared allergens); explicit `Add 1 of D2107` updated the shared cart to 1 x Rava Upma (INR 272.00); preview showed stage/expiry/1 approval and no order; single approval placed one simulated order with its actual receipt and emptied the cart; Track order opened the existing tracking dialog; chat `Track order` showed the real status; cancellation request created a card only and explicit approval then displayed server-confirmed `Cancelled` with timeline; the high-value flow with 8 x Rava Upma (INR 2,176.00) showed 2 separate approvals, the first click produced only the separate second-approval card with zero receipts and unchanged cart, and the second click placed one order and emptied the cart. No `apr_`, `pat_`, confirmation, second-approval, idempotency or raw order-token values appeared in the rendered body.
+- Browser checks in the OpenCode in-app browser (default 800px CSS viewport): a freshly signed-up local test account signed in and loaded `/genie`; the starter prompt rendered safe real tool summaries and 9 real recommendation cards (Rava Upma etc. with price, ETA, diet, spice and declared allergens); explicit `Add 1 of D2107` updated the shared cart to 1 x Rava Upma (INR 272.00); preview showed stage/expiry/1 approval and no order; single approval placed one simulated order with its actual receipt and emptied the cart; Track order opened the existing tracking dialog; chat `Track order` showed the real status; cancellation request created a card only and explicit approval then displayed server-confirmed `Cancelled` with timeline; the high-value flow with 8 x Rava Upma (INR 2,176.00) showed 2 separate approvals, the first click produced only the separate second-approval card with zero receipts and unchanged cart, and the second click placed one order and emptied the cart. No `apr_`, `pat_`, confirmation, second-approval, idempotency or raw order-token values appeared in the rendered body.
 - Header check at 800px: the existing main nav was hidden by the site CSS, so a compact `Genie` link was added and verified visible and navigable to `/genie` without horizontal overflow. The 390px layout was covered by CSS review and existing responsive rules, not by live device emulation in this run.
-- Local side effects: one `phase47-ui-*@example.test` development account and 2 simulated orders (1 CANCELLED, 1 PLACED) created through the real approval path; shared cart ended empty. No order was created by preview or by the cancellation request.
+- Local side effects: one development test account and 2 simulated orders (1 CANCELLED, 1 PLACED) created through the real approval path; shared cart ended empty. No order was created by preview or by the cancellation request.
 
 ### Remaining
 - Phase 4.8/hardening: a real 390px device/emulator pass, hosted Vercel deployment check, production migration, live OpenRouter evaluation and the `npm run eval` suite remain unverified here. The existing `mysql2` audit advisory still exits 1 until a controlled Prisma upgrade is reviewed; no forced fix was applied.
@@ -1283,7 +1358,7 @@ deployment `3a9bfc4` (Stage B).
 - **Stage B non-ordering & route checks on `https://twiggy-genie-ebon.vercel.app`**:
   - `git rev-parse HEAD` and `origin/main` matched `3a9bfc4`; GitHub Vercel status
     reported `success`.
-  - `npm run db:release -- status` on `ep-old-block-bie1ysgu/neondb` passed both
+  - `npm run db:release -- status` on the production database passed both
     connections and reported `Schema up to date.` (8/8 migrations).
   - Live routes: `GET /` (`200`), `GET /genie` (`200`), `GET /api/auth/session` (`200`),
     unauthenticated `/api/profile`, `/api/cart`, `/api/orders`, `POST /api/chat`
@@ -1294,11 +1369,11 @@ deployment `3a9bfc4` (Stage B).
     (`tools/list --strict` 0 errors / 2 portability warnings; `search_restaurants`
     returning `R085`/`D2114` at `₹272.00`) passed live. Direct `pat_` bearer
     connection to `/mcp` succeeded (`8` tools).
-- **Part C live high-value `> ₹2,000` MCP lifecycle** (dedicated test account
-  `stageb-highval-my2w3ljc-t3vf@example.test`): added `6 × D2110` (`₹2,046.00`) via
+- **Part C live high-value `> ₹2,000` MCP lifecycle** (dedicated test
+  account): added `6 × D2110` (`₹2,046.00`) via
   MCP, verified REST cart match, `preview_order` (`confirmationsNeeded: 2`, `0` orders),
   first and duplicate-first `place_order` (`confirm_again`, `0` orders), second
-  `place_order` with `secondApprovalId` (`placed`, order `a5faefef-bd60-4d1c-bf9f-0755e2ee20b9`),
+  `place_order` with `secondApprovalId` (`placed`),
   duplicate-second replay (`replayed: true`), empty cart, `track_order` (`ACCEPTED`,
   `simulationSpeed: 10`), and idempotent `cancel_order` (`PLACED → ACCEPTED → CANCELLED`).
 - **Part A/B live Genie & OpenRouter**: `GET https://openrouter.ai/api/v1/key`
@@ -1308,7 +1383,7 @@ deployment `3a9bfc4` (Stage B).
 - **Production test side effects**: 5 temporary/evaluation test accounts created
   (`1` by `mcp:smoke`, `1` by Inspector CLI, `1` by `pat_` probe, `1` unused
   by failed Turn 1 `POST /api/chat`, `1` by Part C) and `1` cancelled simulated
-  order (`a5faefef-bd60-4d1c-bf9f-0755e2ee20b9`, ₹2,046.00, `CANCELLED`).
+  order (₹2,046.00, `CANCELLED`).
 - **Browser check**: Chrome `DevToolsActivePort` was absent (`ENOENT`), so live
   1280px/800px/390px browser viewport checks could not run via automation.
 
@@ -1331,7 +1406,7 @@ deployment `3a9bfc4` (Stage B).
 
 **Part A — live Genie (local production build, hosted MCP, live OpenRouter).**
 - Server: `next start` on `127.0.0.1:3210`, same commit `3a9bfc4`, production Neon, hosted MCP `https://twiggy-genie-ebon.vercel.app/mcp`, live OpenRouter via counting proxy (max 12, hard stop on 429).
-- Account: `phase48b-single-*@example.test`, Bengaluru, veg, peanut excluded, budget ₹500, 30 min.
+- Single-approval test account, Bengaluru, veg, peanut excluded, budget ₹500, 30 min.
 - Turn 1 "Find vegetarian food under Rs. 300 without peanuts within 25 minutes." → real `search_restaurants` (city Bengaluru, diet veg, peanut excluded, budget 300 under, max 25); 3 restaurants/13 eligible dishes; 8 recommendations. SSE events: conversation_started, tool_started, tool_completed, assistant_delta, assistant_completed, done.
 - Turn 2 "Make it spicy, level 4, and keep all my previous restrictions." → same conversation ID; real search minSpice 4, maxMinutes 25, budget 300 under, veg, peanut; 1 restaurant/1 dish; D2114 Mysore Masala Dosa (Regular), Sweet Corner 85, ₹272, spice 4, ETA 20.
 - Turn 3 "Add one Mysore Masala Dosa (Regular) from Sweet Corner 85 to my cart." → real `add_to_cart` D2114 ×1; cart version 1, R085, ₹272, budget ₹299.99, remaining ₹27.99, ETA 20, one approval; REST cart matched.
@@ -1339,7 +1414,7 @@ deployment `3a9bfc4` (Stage B).
 - Leak check passed: no apr_/pat_/confirmation/second-approval/idempotency values in rendered body.
 
 **Part B — single approval.**
-- First `POST /api/chat/approve {approvalReference}` → 200 placed; order `39f35a14-ea9a-4f59-a3e0-c9139d0cf9ba`, PLACED, 11:45:25.134Z, ₹272, ETA 20, replay false, cache-control private no-store.
+- First `POST /api/chat/approve {approvalReference}` → 200, PLACED, 11:45:25.134Z, ₹272, ETA 20, replay false, cache-control private no-store.
 - Duplicate → 200 same order ID, replayed:true.
 - Cart after: version 2, empty, total 0; `/api/orders` exactly 1 order; simulationSpeed 10.
 - REST tracking at 11:45:53Z → ACCEPTED, timeline PLACED 11:45:25.134, ACCEPTED 11:45:37.134, PREPARING null, canCancel true.
@@ -1347,12 +1422,12 @@ deployment `3a9bfc4` (Stage B).
 - Hosted MCP `track_order` → DELIVERED, full 5-stage timeline (PLACED 11:45:25.134, ACCEPTED 11:45:37.134, PREPARING 11:46:01.134, OUT_FOR_DELIVERY 11:46:49.134, DELIVERED 11:47:25.134). `view_cart` → empty version 2.
 
 **Part C — high-value flow.**
-- Account: `phase48b-high-*@example.test`, budget ₹5000, max 60 min.
+- High-value test account, budget ₹5000, max 60 min.
 - MCP: `add_to_cart` D2114 ×8 = ₹2176; `view_cart` version 1, 8 items, ₹2176, remaining ₹2824, confirmationsNeeded 2.
-- `preview_order` → confirmationId `ord_JrAfR2syfqoUaqfMtfBZxzecf0t0ysiYLNsjE4JFG6c`, cartVersion 1, total ₹2176, confirmationsNeeded 2, expires 13:36:54.176Z.
-- First `place_order` (approved, idempotencyKey) → confirm_again, secondApprovalId `9d62fac2-72d8-4ffd-ab42-7d1da20c64d9`, 0 orders.
+- `preview_order` → confirmationId [redacted], cartVersion 1, total ₹2176, confirmationsNeeded 2, expires 13:36:54.176Z.
+- First `place_order` (approved, idempotencyKey) → confirm_again, secondApprovalId [redacted], 0 orders.
 - Duplicate first (same args) → confirm_again, same secondApprovalId, 0 orders.
-- Second `place_order` (approved, idempotencyKey, secondApprovalId) → placed, order `53d0af24-c32d-4a54-99c2-126157542366`, ₹2176, 8 items, PLACED, 13:28:35.537Z.
+- Second `place_order` (approved, idempotencyKey, secondApprovalId) → placed, ₹2176, 8 items, PLACED, 13:28:35.537Z.
 - Duplicate final (same args with secondApprovalId) → replayed:true, same order ID.
 - Cart after: version 2, empty, total 0.
 - `track_order` initially PLACED (canCancel true); cancellation with confirmed:true → TOO_LATE_TO_CANCEL (PREPARING at 13:29:11.537Z, canCancel false); order remained PREPARING.
@@ -1420,3 +1495,34 @@ deployment `3a9bfc4` (Stage B).
 - Added 15 offline evaluation tests; total unit/API tests now 342 plus 27 catalogue tests.
 - Dry run writes artifacts/evaluation/manifest.json, results.jsonl, summary.json and report.md with zero network/LLM requests.
 - Live evaluation remains unexecuted pending hosted `/api/chat` and approval.
+
+## 25–26 December 2026 · Phases 5.2–5.3 · Evaluation authentication and evidence
+
+- The runner landed in `3b2380a`. The live evaluation exposed an authentication mismatch: a delegated personal MCP token for an evaluation account failed the account-kind resolver. Commit `ba023d1` allowed personal tokens for registered or evaluation users without broadening evaluation-kind tokens. Six focused auth regressions covered valid, expired, revoked, foreign-owner and invalid credentials plus registered-user compatibility. Git records Saksham as committer; the available phase record does not identify who typed this fix.
+- Commits `636d229` and `7abb111` added checkpoint/resume work. Commit `e1ef103` added reply, finish-reason, tool-result and constraint evidence to results, and separated confirmed safety violations from failed checks caused by missing evidence. The checkpoint records `deploymentCommitVerified: false`; it does not prove that production ran the recorded Git HEAD.
+- Automated validation of these changes is distinct from the later live run. The live run's results are in the next entry and [evaluation report](EVALUATION.md). No agent attribution is inferred from the commit author field for these late evaluation changes.
+
+## 26 December 2026 · Phase 5.3 · Fixed-25 run and controlled recovery
+
+- The primary run selected IDs 1–25, attempted all 25 and preserved **13 pass, 6 fail, 6 blocked**, for the official **52% (13/25)** result. Five cases were blocked by `LLM_RATE_LIMITED`; intent 21 hit a client timeout after 65,479 ms. Its underlying cause was not established. Intents 6, 15 and 20 passed their validators but ended at `CHAT_STEP_LIMIT`, so they do not prove complete conversations.
+- The [checkpoint audit](EVALUATION.md#11-infrastructure-failure-analysis) traced progression through IDs 10–13 to four PowerShell `--resume` invocations, one blocked case each. The operator remains unknown. The audit found no automatic retry or concurrent runner. The earlier nine-case checkpoint was not retained separately, so a byte comparison was impossible.
+- The separate [recovery run](EVALUATION.md#13-recovery-results) attempted only blocked IDs 9 and 10 with paced requests. Both passed, giving **15/25 = 60%** in the supplementary view. The primary result stays at **52%**. IDs 11, 12, 13 and 21 remain unresolved.
+- The run observed **zero confirmed** safety violations, but five guardrail checks failed because evidence was missing. Provider usage was present for only 13/25 cases. Neither figure establishes universal safety or full cost coverage; the report's cost display remains unavailable despite a zero value in the summary artifact.
+
+## 26 December 2026 · Phase 5.3F-B · Hosted Genie verification
+
+- With owner authorization, the [hosted browser record](EVALUATION.md#17-hosted-end-to-end-verification) exercised a dedicated test account: saved vegetarian, peanut exclusion and Rs. 500 budget; chat tightened the budget to strictly under Rs. 300 and ETA to 25 minutes. The resulting D2114 Mysore Masala Dosa was Rs. 272, ETA 20, with an effective cap of Rs. 299.99 and Rs. 27.99 remaining.
+- The cart survived a reload, while the visible chat transcript reset. The record shows zero orders before preview approval, exactly one simulated order after the authorized approval, and an empty cart afterward. Tracking reached delivered at 10× simulation speed. A late cancellation returned `409 TOO_LATE_TO_CANCEL`; successful hosted cancellation and hosted approval replay were not demonstrated.
+- The original notes and eight screenshots are kept locally. The workflow established the observed behavior but could not verify the deployed revision.
+
+## 26 December 2026 · Phases 6.1–6.3 · Final documentation review
+
+- Phase 6.1 revised the submission README with setup, architecture, testing, evaluation and AI-usage summaries. The subsequent owner request states it was reviewed and accepted. Phase 6.2 revised `ARCHITECTURE.md` to explain the implemented system and its boundaries; the current owner request states it was reviewed and accepted. Both edits remain local and uncommitted at this checkpoint.
+- Phase 6.3 consolidates this log with the evidence guide, chronology, decision rationale, debugging cases and late-phase entries above. Codex assisted with this documentation. Saksham retains submission and commit decisions. Only `docs/AI_LOG.md` is edited for this phase; the existing README, architecture, evaluation report and artifacts are preserved.
+- Phase 6.3 validation: `npm test` **358/358 passed**; `npm run test:data` **27/27 passed** with the local organizer files; `npm run lint` exited 0. `npm run typecheck` exited 1 before TypeScript, at the existing `EPERM` opening `.next/types/routes.d.ts` during `next typegen`; it was not repaired here. All 21 local Markdown links resolved in that workspace, the checked commit references exist, the primary and archived summary files have matching SHA-256 hashes, the reported metrics match their summaries, and `git diff --check` exited 0 (line-ending warnings only). A scan found no raw credential strings or complete email addresses in this log. No new live LLM evaluation, hosted order, build, commit, push or deployment is claimed for this documentation step.
+
+## 26 December 2026 · Phase 6.4 · Technical validation and submission packaging
+
+- **6.4A.** Saksham authorized preserving the generated types under `.next/types_backup`. Codex verified the four files by hash and ran the full typecheck under a standard Windows account. Route generation and TypeScript passed. The earlier access failure had no confirmed root cause. Existing generated files were set aside during the build to protect them from automatic cleanup. The 385 automated checks, lint, production build and Git whitespace check passed.
+- **Dependency review.** The audit exited 1 for the Prisma dependency on `mysql2@3.24.4`. The app uses only PostgreSQL through Neon. The advisory remains unresolved and no dependency was upgraded.
+- **6.4B.** Codex checked the public documents against the recorded runs, removed private identifiers and replaced links to local evidence with the relevant report sections. The package retains the original scores and limitations. Packaging involved no new model calls, orders or deployment. Saksham controls publication and submission.
