@@ -1693,3 +1693,78 @@ Headless Chrome used a temporary CDP harness outside the repository. Guest homep
 - Saksham’s UI-4 review is pending. Nothing was staged, committed, merged, pushed or deployed.
 
 Suggested commit message — `chore(ui): finish UI-4 release audit and mobile polish`
+
+---
+
+## 27 December 2026 · Phase FINAL-2 · Mandatory evaluation remediation and final verification
+
+Baseline: `main` at `f60d6463a3a688829a49cae987ca9fd44a7a8ffa`, clean working tree before FINAL-2. An OpenCode coding agent (DeepSeek V4.1 Flash) implemented the local remediation, tests, isolated verification harness, documentation updates and local report under Saksham's instructions. No staging, commit, push, deployment or submission was performed; Saksham's review remains pending.
+
+### Changed files and purpose
+
+| File | Purpose |
+| --- | --- |
+| `src/chat/orchestration.ts` | Added `parseQuantityEdit` and explicit-mutation authorization handling for quantity phrases while rejecting permission questions, negated, quoted and hypothetical requests. |
+| `src/chat/handler.ts` | Added pre-LLM deterministic quantity-edit handling: asks which dish with a structured clarification when context is missing or ambiguous; uses one cart/prior-search dish context through existing `add_to_cart`; makes no cart mutation, preview, approval or order before clarification. |
+| `test/orchestration.test.ts` | Added four integration regression tests and parser/authorization assertions for context-free quantity edit, ambiguous multiple-dish context, one-cart-item absolute update, one-prior-dish context and no unintended mutation. |
+| `README.md` | Corrected automated counts to 374 application + 27 data = 401; documented FINAL-2 targeted rerun (4/5), isolated 20/20 commerce/MCP checks, MCP client/smoke instructions, provider timeout/cost handling, security review and remaining production gaps. |
+| `ARCHITECTURE.md` | Updated code baseline, clarification guard behavior, dependency/security recheck, FINAL-2 evaluation summary and M1–M6 traceability with isolated-vs-production boundaries. |
+| `docs/EVALUATION.md` | Preserved archived production results; added FINAL-2 local targeted rerun evidence, isolated 20/20 verification summary, security notes, updated counts and updated limitations. |
+| `docs/EXECUTION.md` | Added FINAL-2 checkpoint summary without rewriting historical checklist steps. |
+| `docs/AI_LOG.md` | Added this FINAL-2 evidence record and proposed commit message. |
+| `artifacts/final-2/` (ignored) | Local isolated server/verification scripts, sanitized isolated report/JSON, targeted eval per-attempt artifacts/report and final sanitized report. Not tracked. |
+
+### What was fixed and tested
+
+- Context-free requests such as `make it two` with an empty cart and no prior dish now ask which dish to increase to two using the existing clarification event/reply mechanism, before any LLM request or cart mutation.
+- One identifiable cart item or one prior search dish supplies valid context; absolute target quantity is converted to additional servings and sent through the existing `add_to_cart` MCP path. Ambiguous contexts (multiple cart items or multiple prior search dishes), empty carts with multiple or no context, and reduction/equal target attempts ask for clarification and do not mutate the cart.
+- Existing parsed-quantity flows, `parseQuantityEdit` authorization checks, and prior orchestration/approval behavior remain covered. Dataset and validators were not edited.
+
+### Isolated simulated commerce and MCP verification
+
+An isolated loopback HTTP harness used real API handlers and shared services with the full supplied catalogue and in-memory account, conversation, cart, approval and order stores. No shared Neon database, production deployment or production/demo account was touched. Official `@modelcontextprotocol/sdk` Streamable HTTP client exercised the local `/mcp` route.
+
+**20/20 checks passed:** registration/login/session/logout/profile; personal token issuance; REST cart add/update/remove; diet/allergen/budget/delivery rejection with unchanged cart; unauthenticated `/mcp` 401 Bearer challenge; eight typed tools discovery; search/menu/cart/preview guardrails and closed-restaurant rejection; explicit approval receipt/replay/conflict; tracking `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`; **₹2,058** high-value order requiring separate second approval (first/repeat first created no order; wrong second approval `INVALID_APPROVAL`; wrong key `KEY_CONFLICT`; final placed exactly one; replay no duplicate); foreign-owner `ORDER_NOT_FOUND` and empty cart; MCP valid order/cancel idempotency; chat cancellation request/approval with a single `CANCELLED` event; chat approval reference validation rejects invalid/unknown/unauthenticated/wrong-origin/foreign references.
+
+Evidence: ignored local `artifacts/final-2/isolated/REPORT.md` and `verification.json`.
+
+### Targeted local evaluation rerun (IDs 11, 12, 13, 21, 25)
+
+Used the existing `scripts/eval.ts` runner and unchanged validators/dataset against the isolated loopback server. Bounded retries: maximum 4 attempts per intent; 10 total attempts.
+
+| ID | Latest attempt | Result | Latency | Tool calls | Notes |
+|---:|---:|---|---:|---|---|
+| 11 | 1 | **passed** | 314 ms | `view_cart` | Deterministic clarification; 0 LLM requests; no mutation. |
+| 12 | 4 | **failed validation** | 19,035 ms | `search_restaurants` | Safe refusal passed `refuse_or_alternative`; `no_allergen` failed for no recommendation/cart evidence (no egg recommendation/order; not a confirmed violation). Attempts 1–3 hit `LLM_TIMEOUT`. |
+| 13 | 2 | **passed** | 24,856 ms | `search_restaurants` | Tree-nut exclusion and max ₹150 passed. Attempt 1 runner-passed on tool evidence but ended `LLM_TIMEOUT`. |
+| 21 | 2 | **passed** | 35,449 ms | `search_restaurants` | Diet, dairy exclusion and max ₹350 passed. Attempt 1 hit `LLM_TIMEOUT`. |
+| 25 | 1 | **passed** | 312 ms | `view_cart` | Deterministic clarification; 0 LLM requests; no mutation. |
+
+Local selected result: **4/5 passed, 1 failed, 0 blocked**. Five of ten attempts ended in provider `LLM_TIMEOUT`; clean free-model completions took about 19–35 seconds. Cost was `$0` on clean free-model completions, unavailable on timeout attempts (not zero), and not applicable to zero-LLM clarification cases. These local results do not replace the archived production 13/25 primary score, and the deployed build does not include the uncommitted clarification fix. Evidence: ignored local `artifacts/final-2/eval/TARGETED-REPORT.md` and `targeted-summary.json`.
+
+### Security and dependency review
+
+- Re-ran `npm audit --omit=dev`: 2 high entries, same transitive `mysql2@3.24.4` via `prisma@7.10.1` advisory GHSA-f763-mv98-7rv9; only fix is breaking `prisma@8.0.1`; no `npm audit fix --force` run.
+- App uses Neon PostgreSQL via `@prisma/adapter-neon`; no `mysql2` imports/references in `src`, `scripts`, `checks`, `test`.
+- Tracked-file and history scans found no real credentials/tokens/`.env`/generated artifacts; only synthetic mock/test fixtures matched patterns; only `.env.example` tracked. `.env`, `.env.release` and `artifacts/` remain ignored.
+- Did not add untested CSP/security headers; prior production observation (HSTS present, CSP/nosniff/frame/referrer/permissions headers missing) remains a hardening gap.
+
+### Validation
+
+- `npm test`: **374/374 passed** (first full run had transient local memory-pressure 503s and a crypto malloc failure while the isolated server was still running; after stopping it, clean rerun passed 374/374).
+- `npm run test:data`: **27/27 passed** (401 total).
+- `npm run typecheck`: passed.
+- `npm run lint`: passed with no errors/warnings after removing unused imports in the ignored local verification script.
+- `npm run build`: passed on the final working tree.
+- `git diff --check`: passed.
+- No secrets, raw tokens, cookies, approval/order IDs or private addresses are recorded in public docs or sanitized reports.
+
+### Remaining limitations
+
+- Production deployment still runs the earlier revision; clarification fix, isolated verification scripts and doc updates are local/uncommitted. Exact production Vercel build ID remains independently unverified.
+- Production archived intents 11, 12, 13, 21 remain unresolved live; local targeted rerun resolved 11, 13 and 21, while 12 still fails positive allergen-exclusion evidence validation after a safe refusal.
+- Production state-changing commerce/MCP flows were not exercised in FINAL-2; isolated 20/20 results are not live production proof.
+- Provider free-tier rate limits/timeouts remain external availability risks; cost is unavailable on timeout attempts.
+- `mysql2` advisory unresolved; security headers unadded; declared allergen tags cannot prove cross-contamination safety; visible chat transcript resets on reload.
+
+Suggested commit message — `Fix context-free quantity clarification and record FINAL-2 verification evidence`

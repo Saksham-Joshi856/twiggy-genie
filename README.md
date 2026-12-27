@@ -7,7 +7,7 @@ Developer: **Saksham Ganesh Joshi** | Event: **India AI Open Challenge 2026** | 
 
 [Live application](https://twiggy-genie-ebon.vercel.app/) · [Genie assistant](https://twiggy-genie-ebon.vercel.app/genie) · [Remote MCP endpoint](https://twiggy-genie-ebon.vercel.app/mcp) · [Architecture](ARCHITECTURE.md)
 
-![Offline checks 385/385 passed](https://img.shields.io/badge/offline%20checks-385%2F385%20passed-32865a)
+![Offline checks 401/401 passed](https://img.shields.io/badge/offline%20checks-401%2F401%20passed-32865a)
 ![MCP 8 tools](https://img.shields.io/badge/MCP-8%20tools-e87916)
 
 ## 1. Executive Summary
@@ -116,7 +116,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for diagrams, data model, security and de
 
 Endpoint: `https://twiggy-genie-ebon.vercel.app/mcp`. It uses **Streamable HTTP** with stateless JSON responses and **Bearer-token authentication**. Create a 30-day `pat_` token in **Profile → Manage API tokens**, or a one-hour `eval_` token via `POST /api/eval/token` with `diet`, `allergens`, `city` and `budget` fields (fresh user per request).
 
-Tools are identity-bound, Zod-validated and return coded errors; invalid credentials return HTTP 401. External clients need Streamable HTTP and a custom authorization header; OAuth is not supported. SDK smoke and MCP Inspector CLI exercised hosted tools; no third-party assistant connection is claimed.
+Tools are identity-bound, Zod-validated and return coded errors; invalid credentials return HTTP 401. External clients need Streamable HTTP and a custom `Authorization: Bearer <token>` header; OAuth is not supported. Each request is stateless, must send `Accept: application/json, text/event-stream`, and is capped at 64 KiB. `initialize` is followed by `tools/list` and `tools/call`; GET/DELETE and other methods return HTTP 405. Hosted read-only SDK smoke and MCP Inspector CLI checks exercised the eight tools; no specific third-party assistant connection is claimed.
 
 | Tool | Responsibility | Operation type |
 | --- | --- | --- |
@@ -140,7 +140,15 @@ curl -sS https://twiggy-genie-ebon.vercel.app/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"readme-example","version":"1.0.0"}}}'
 ```
 
-After `initialize`, send `tools/list`. Keep tokens private.
+After `initialize`, send `tools/list` and then `tools/call` with the returned tool names and strict input schemas. Keep tokens private; personal tokens are shown once and can be revoked in **Profile → Manage API tokens**. The repository also includes an official SDK Streamable HTTP smoke client:
+
+```bash
+BASE_URL=https://twiggy-genie-ebon.vercel.app \
+MCP_SMOKE_TOKEN=pat_REPLACE_WITH_YOUR_TOKEN \
+npm run mcp:smoke
+```
+
+The default smoke mode is non-ordering. `--full-lifecycle` explicitly opts into one simulated order and cancellation and should only be used on an authorized test account; it was exercised in the isolated loopback environment, not against production in FINAL-2.
 
 ## 7. Golden Demo Scenario
 
@@ -220,13 +228,13 @@ Copy [.env.example](.env.example) to `.env`; never commit `.env` or `.env.releas
 
 ### Automated checks
 
-Verified 27 December 2026:
+Verified 27 December 2026 after FINAL-2:
 
 | Check | Result |
 | --- | --- |
-| App tests (`npm test`) | 358/358 passed |
+| App tests (`npm test`) | 374/374 passed |
 | Data checks (`npm run test:data`) | 27/27 passed |
-| Total automated checks | **385/385 passed** |
+| Total automated checks | **401/401 passed** |
 | Typecheck (`npm run typecheck`) | Passed |
 | Lint (`npm run lint`) | Passed |
 | Production build (`npm run build`) | Passed |
@@ -241,29 +249,52 @@ npm run lint
 npm run build
 ```
 
+The 374 application tests include four new regression tests for context-free quantity clarification, ambiguous multiple-dish context, and valid contextual quantity edits. The first full run after adding the tests encountered transient local memory pressure under parallel test execution; a clean rerun passed all 374 tests.
+
 ### Live AI evaluation
+
+Archived production results remain unchanged:
 
 | Run | Attempted | Passed | Failed | Blocked | Success |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Primary fixed-25 | 25 | 13 | 6 | 6 | **52%** |
-| Recovery (IDs 9–10) | 2 | 2 | 0 | 0 | 100% (recovery) |
-| Recovery-adjusted view | 25 | 15 | 6 | 4 unresolved | **60%** |
+| Primary fixed-25 (production archive) | 25 | 13 | 6 | 6 | **52%** |
+| Recovery (IDs 9–10, production) | 2 | 2 | 0 | 0 | 100% (recovery) |
+| Recovery-adjusted view (supplementary) | 25 | 15 | 6 | 4 unresolved | **60%** |
+| FINAL-2 targeted rerun (local isolated harness) | 5 | 4 | 1 | 0 | **80%** (local only) |
 
-Primary stays 13/25; the adjusted view adds two recovered cases and leaves four blocked (11, 12, 13, 21). Average: **1.24 tool calls**, **27.8 seconds** per intent; usage present for **13 of 25** cases. Five guardrail-checked intents failed for missing evidence; **no confirmed safety violation was observed**, not proof of full compliance. See [docs/EVALUATION.md](docs/EVALUATION.md).
+Primary production stays 13/25; the adjusted view adds two recovered cases and leaves four blocked (11, 12, 13, 21) on production. Average archived production latency was **27,800 ms** with **1.24 tool calls** per intent; usage was present for **13 of 25** cases. Five guardrail-checked intents failed for missing evidence; **no confirmed safety violation was observed**, not proof of full compliance. See [docs/EVALUATION.md](docs/EVALUATION.md).
+
+### FINAL-2 targeted rerun and isolated verification
+
+The production deployment does not include the local clarification fix. FINAL-2 reran intents **11, 12, 13, 21 and 25** against an isolated loopback server using the existing runner, unchanged dataset and unchanged validators, with bounded retries (10 total attempts):
+
+- **11 and 25 passed:** deterministic clarification asked which dish to increase to two, made zero LLM requests and mutated no cart or order.
+- **13 and 21 passed:** `search_restaurants` evidence satisfied allergen/diet/budget validators on the second attempt.
+- **12 failed validation after a safe refusal:** attempt 4 refused egg fried rice because the saved profile excludes egg, and `refuse_or_alternative` passed, but `no_allergen` failed because no recommendation or cart evidence was returned. Attempts 1–3 ended in provider `LLM_TIMEOUT`. This is not a confirmed allergen violation.
+- **Provider latency/limits:** 5 of 10 attempts ended in provider `LLM_TIMEOUT`; clean model completions took about 19–35 seconds. Provider-reported cost was `$0` on free-model completions, was recorded as **unavailable** on timeout attempts where usage was missing, and was not applicable to the two zero-LLM clarification cases.
+
+The same isolated environment completed **20/20 simulated commerce and MCP checks** without touching production or a shared database: registration/login/profile, personal token issuance, REST cart add/update/remove, diet/allergen/budget/delivery rejections, unauthenticated `/mcp` 401 Bearer challenge, official SDK discovery of exactly eight typed tools, guarded search/menu/cart/preview, explicit approval, receipt/replay/idempotency, tracking `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, high-value **₹2,058** order requiring a separate second approval (first approval and repeated first approval created no order), wrong second approval and key rejection, foreign-owner isolation, valid MCP ordering plus cancellation, and chat cancellation request/approval. These are **local isolated results, not live production verification**. No payment, courier or real dispatch occurs; fulfilment is simulated.
+
+### Security review notes
+
+- `npm audit --omit=dev` still reports two high-severity entries from the same transitive `mysql2` advisory (`GHSA-f763-mv98-7rv9`) through `prisma@7.10.1` → `mysql2@3.24.4`. The app uses Neon PostgreSQL via `@prisma/adapter-neon`; there are no `mysql2` imports or runtime paths. The only suggested fix is a breaking Prisma 8.0.1 upgrade, so `npm audit fix --force` was not run.
+- Tracked-file and history scans found no real credentials, tokens, `.env` files or generated artifacts. Test/script strings matching credential patterns are synthetic mock fixtures; only `.env.example` is tracked.
+- FINAL-1 observed HSTS on production but missing CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`. Untested security headers were not added in FINAL-2 to avoid breaking auth, streaming, assets or MCP; this remains a post-submission hardening item.
 
 ## 10. Honest Disclosures
 
-- **Simulated commerce.** Orders, delivery and cancellation are simulated; no payment or courier.
+- **Simulated commerce.** Orders, delivery and cancellation are simulated from stored ETA and simulation speed; no payment, courier or real dispatch.
 - **Declared allergens only.** Checks use declared tags; cross-contamination is not ruled out.
-- **Model availability.** Free-tier limits blocked five primary intents; one timed out.
-- **Execution limits.** Requests have bounded calls, steps and deadlines; three primary passes ended with `CHAT_STEP_LIMIT`. Rate guards are process-local.
-- **Usage accounting.** Usage was missing for 12 of 25 primary cases; `summary.json` reports $0 while `report.md` shows "API cost: unavailable" (writer defect).
+- **Model availability and latency.** Free-tier limits blocked five primary production intents and one primary case timed out. In the FINAL-2 local rerun, 5 of 10 attempts ended in provider `LLM_TIMEOUT`; clean model completions took about 19–35 seconds. Provider availability and latency are external variables.
+- **Execution limits.** Requests have bounded calls, steps and deadlines (4 LLM calls, 6 tool steps, 55-second handler deadline, 30-second provider timeout); three primary passes ended with `CHAT_STEP_LIMIT`. Rate guards are process-local.
+- **Usage accounting.** Usage was missing for 12 of 25 archived production primary cases; `summary.json` reports $0 while `report.md` shows "API cost: unavailable" (writer defect). FINAL-2 reports timeout-attempt cost as unavailable, not zero.
 - **Reload behavior.** Visible chat and chat-only constraints reset on reload; cart persists.
-- **Dependency advisory.** Two high-severity `mysql2` entries remain ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). Prisma 7.10.1 pulls `mysql2@3.24.4`; the app runs Neon PostgreSQL with no MySQL runtime path. Unpatched.
-- **Unverified hosted flows.** Hosted cancellation success, approval replay, high-value double approval and the deployed commit remain unverified; late cancellation refusal was verified.
-- **Blocked cases.** Intents 11, 12, 13 and 21 remain unresolved.
+- **Dependency advisory.** Two high-severity `mysql2` entries remain ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). Prisma 7.10.1 pulls `mysql2@3.24.4`; the app runs Neon PostgreSQL with no MySQL runtime path. Unpatched; no forced breaking upgrade.
+- **Security headers.** Production has HSTS but lacks CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` (FINAL-1 observation). Not patched in FINAL-2.
+- **Unverified production flows.** FINAL-2 did not execute state-changing commerce or MCP orders against shared production; live hosted cancellation success, approval replay, high-value double approval, and the exact deployed commit/build ID remain unverified live. Those flows passed in the isolated loopback harness only. Late hosted cancellation refusal was verified historically.
+- **Blocked/unresolved production cases.** Production archived intents 11, 12, 13 and 21 remain unresolved. Local targeted rerun passed 11, 13 and 21; intent 12 refused safely but lacked positive allergen-exclusion recommendation evidence required by the unchanged validator, and intent 25 passed.
 
-Implemented: Sections 2, 4, 6. Verified: offline checks, hosted walkthrough, fixed-25. Next: recovery, hosted replay/cancellation, usage capture, Prisma review.
+Implemented: Sections 2, 4, 6, local pre-LLM quantity clarification guard. Verified locally: 401/401 checks, isolated 20/20 commerce/MCP checks, local targeted rerun 4/5. Verified in production historically/read-only: hosted walkthrough, primary fixed-25, FINAL-1 UI/MCP/SSE probes. Next: owner review and commit, deploy, then rerun live checks and fix remaining production evidence gaps; track Prisma advisory and test security headers separately.
 
 ## 11. Documentation References
 
@@ -287,3 +318,5 @@ Codex implemented UI-1B catalogue discovery, responsive filters, dish cards, ord
 Freebuff implemented UI-3, the Genie chat and order workspace redesign: welcome view, editable preferences, recommendation and tool cards, read-only shared-cart summary, approval cards, receipts, tracking and cancellation. Local checks passed for 370 application tests and 27 data tests. Mocked browser flows covered single and two-step approvals, tracking, cancellation, stop and error recovery. Saksham reviewed and committed UI-3 at `5fda7e9`.
 
 Freebuff completed UI-4, the final integration and release-readiness audit, on `redesign/ui-v2` without backend changes. CSS-only fixes keep the Genie composer visible at 1024×768, raise mobile form text to 16px and darken the success green to meet AA contrast. Local checks passed for 370 application tests and 27 data tests. Screenshots are in ignored `artifacts/ui-4/`. A limited read-only local Genie smoke test returned a real recommendation and changed no cart or order. UI-4 awaits owner review and has not been deployed.
+
+In FINAL-2, an OpenCode coding agent (DeepSeek V4.1 Flash) implemented the deterministic context-free quantity clarification guard and regression tests, built an isolated loopback verification harness, reran the targeted evaluation through the existing runner/validators, and updated documentation and the local FINAL-2 report. No staging, commit, push, deployment or submission was performed. Local checks passed for 374 application tests and 27 data tests (401 total). Saksham's review and release decisions remain pending.

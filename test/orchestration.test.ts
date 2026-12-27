@@ -9,7 +9,7 @@ import { handleChat, MAX_LLM_CALLS, MAX_TOOL_STEPS, type ChatDeps } from "../src
 import { createMemoryConversationStore, type ConversationStore, type LastSearchDish } from "../src/chat/conversations.ts";
 import { McpClientError, type McpClient } from "../src/mcp/client.ts";
 import { handleMcpRequest } from "../src/mcp/handler.ts";
-import { sanitizeForwardArgs, hasExplicitCartMutationRequest } from "../src/chat/orchestration.ts";
+import { sanitizeForwardArgs, hasExplicitCartMutationRequest, parseQuantityEdit } from "../src/chat/orchestration.ts";
 import { cartForStore, checkoutForStore, createMemoryStore, ordersForStore, servicesFor } from "./mcp-fixture.ts";
 
 const ORIGIN = "https://example.test";
@@ -993,4 +993,131 @@ test("orchestration: negated, hypothetical, quoted and informational order reque
   assert.equal(hasExplicitCartMutationRequest("Order status"), false);
   assert.equal(hasExplicitCartMutationRequest("I am not ordering 10 paneer biryanis"), false);
   assert.equal(hasExplicitCartMutationRequest("Should I order 10 paneer biryanis?"), false);
+  assert.deepEqual(parseQuantityEdit("make it two"), { kind: "value", quantity: 2 });
+  assert.deepEqual(parseQuantityEdit("set the quantity to 3"), { kind: "value", quantity: 3 });
+  assert.equal(hasExplicitCartMutationRequest("make it two"), true);
+  assert.equal(hasExplicitCartMutationRequest("Can you make it two?"), true);
+  assert.equal(hasExplicitCartMutationRequest("Don't make it two"), false);
+  assert.equal(hasExplicitCartMutationRequest("Should I make it two?"), false);
+  assert.equal(hasExplicitCartMutationRequest("What if I make it two?"), false);
+  assert.deepEqual(parseQuantityEdit("make it for two people"), { kind: "none" });
+});
+
+test("orchestration: context-free quantity edit asks which dish and mutates nothing", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "quantity-empty@example.test");
+  const result = await runChat({
+    store, auth, message: "make it two",
+    responses: [{ content: "This model response must not be used." }]
+  });
+  assert.equal(result.res.status, 200);
+  assert.match(result.body.reply, /which dish.*make 2/i);
+  assert.ok(result.body.clarification);
+  assert.ok(result.body.events.some((event: { type: string }) => event.type === "clarification_required"));
+  assert.equal(result.capture.length, 0);
+  assert.equal(result.body.llmRequestCount, 0);
+  assert.deepEqual(result.callLog.map((entry) => entry.name), ["view_cart"]);
+  assert.equal(result.body.preview, null);
+  assert.equal(result.body.order, null);
+  assert.equal(result.body.cart.empty, true);
+  const cart = await cartOf(store, auth.userId);
+  assert.equal(cart.itemCount, 0);
+  assert.equal(cart.version, 0);
+  assert.equal(ordersForStore(store).length, 0);
+});
+
+test("orchestration: ambiguous quantity edit with multiple dishes asks which dish", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "quantity-ambiguous@example.test");
+  const cart = cartForStore(store);
+  const limits = { maxPaise: null, maxMinutes: null, requestedDiet: null, excludedAllergens: [] };
+  await cart(auth.userId, { type: "add", dishId: "D0001", quantity: 1, limits });
+  await cart(auth.userId, { type: "add", dishId: "D0005", quantity: 1, limits });
+  const before = await cartOf(store, auth.userId);
+  assert.equal(before.items.length, 2);
+  const result = await runChat({
+    store, auth, message: "make it two",
+    responses: [{ content: "This model response must not be used." }]
+  });
+  assert.equal(result.res.status, 200);
+  assert.match(result.body.reply, /multiple dishes/i);
+  assert.match(result.body.reply, /which dish/i);
+  assert.ok(result.body.clarification);
+  assert.equal(result.capture.length, 0);
+  assert.deepEqual(result.callLog.map((entry) => entry.name), ["view_cart"]);
+  assert.equal(result.body.preview, null);
+  assert.equal(result.body.order, null);
+  const after = await cartOf(store, auth.userId);
+  assert.deepEqual(after.items.map((item) => [item.dishId, item.quantity]), [["D0001", 1], ["D0005", 1]]);
+  assert.equal(after.version, before.version);
+  assert.equal(ordersForStore(store).length, 0);
+
+  const convStore = createMemoryConversationStore();
+  const seed = await convStore.create(auth.userId, { intent: {}, lastSearch: [D0001, D0005] });
+  const searchAmbiguous = await runChat({
+    store, convStore, auth, conversationId: seed.id, message: "set it to two",
+    responses: [{ content: "This model response must not be used." }]
+  });
+  assert.match(searchAmbiguous.body.reply, /which dish/i);
+  assert.match(searchAmbiguous.body.reply, /Masala Dosa|Jain Idli/);
+  assert.equal(searchAmbiguous.capture.length, 0);
+  assert.equal((await cartOf(store, auth.userId)).version, before.version);
+});
+
+test("orchestration: contextual quantity edit with one cart item applies the absolute target", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "quantity-cart@example.test", { budget: 1000 });
+  const limits = { maxPaise: null, maxMinutes: null, requestedDiet: null, excludedAllergens: [] };
+  await cartForStore(store)(auth.userId, { type: "add", dishId: "D0001", quantity: 1, limits });
+  assert.equal((await cartOf(store, auth.userId)).items[0].quantity, 1);
+
+  const result = await runChat({
+    store, auth, message: "make it two",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "add_to_cart", arguments: { dishId: "D0001", quantity: 2 } }] },
+      { content: "Updated to two servings." }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  assert.equal(result.body.clarification, null);
+  assert.equal(result.capture.length, 2);
+  const add = result.callLog.find((entry) => entry.name === "add_to_cart");
+  assert.ok(add);
+  assert.equal(add!.args.dishId, "D0001");
+  assert.equal(add!.args.quantity, 1);
+  const cart = await cartOf(store, auth.userId);
+  assert.equal(cart.items.length, 1);
+  assert.equal(cart.items[0].dishId, "D0001");
+  assert.equal(cart.items[0].quantity, 2);
+  assert.equal(cart.totalPaise, 54_400);
+  assert.equal(result.body.preview, null);
+  assert.equal(result.body.order, null);
+  assert.equal(ordersForStore(store).length, 0);
+});
+
+test("orchestration: contextual quantity edit follows a single prior dish context", async () => {
+  const { store } = createMemoryStore();
+  const auth = await signup(store, "quantity-context@example.test", { budget: 1000 });
+  const convStore = createMemoryConversationStore();
+  const seed = await convStore.create(auth.userId, { intent: {}, lastSearch: [D0001] });
+  const result = await runChat({
+    store, convStore, auth, conversationId: seed.id, message: "make it two",
+    responses: [
+      { toolCalls: [{ id: "c1", name: "add_to_cart", arguments: { dishId: "D0001" } }] },
+      { content: "Added two servings." }
+    ]
+  });
+  assert.equal(result.res.status, 200);
+  assert.equal(result.body.clarification, null);
+  assert.equal(result.capture.length, 2);
+  const add = result.callLog.find((entry) => entry.name === "add_to_cart");
+  assert.ok(add);
+  assert.equal(add!.args.dishId, "D0001");
+  assert.equal(add!.args.quantity, 2);
+  const cart = await cartOf(store, auth.userId);
+  assert.equal(cart.items.length, 1);
+  assert.equal(cart.items[0].quantity, 2);
+  assert.equal(result.body.preview, null);
+  assert.equal(result.body.order, null);
+  assert.equal(ordersForStore(store).length, 0);
 });

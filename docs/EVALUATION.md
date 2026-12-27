@@ -1,8 +1,8 @@
 # Twiggy Genie Evaluation Report (Provisional)
 
-Status: provisional. Four blocked cases (11, 12, 13, and 21) remain unresolved. This report does not replace the primary fixed-25 evaluation.
+Status: historical production results remain provisional; four production cases (11, 12, 13, and 21) remain unresolved in the archived primary run. FINAL-2 added a separate local isolated targeted rerun of IDs 11, 12, 13, 21 and 25 (section 23) and isolated commerce/MCP checks (section 24). The production 13/25 primary result is unchanged and the local clarification fix was not deployed.
 
-- Date: 26 December 2026
+- Date: 26 December 2026; FINAL-2 follow-up 27 December 2026
 - Project: Twiggy Genie
 - [Production application](https://twiggy-genie-ebon.vercel.app/)
 - Configured model in the primary checkpoint: `nvidia/nemotron-3.5-super-vl:free`.
@@ -278,10 +278,11 @@ The following observations summarize the local hosted browser record from 26 Dec
 
 ## 18. Automated test evidence
 
-- On 26 December 2026, `npm test` passed 358/358 application tests and `npm run test:data` passed 27/27 official-data checks (385 total).
-- Route type generation, TypeScript checking, lint, and the production build passed in Phase 6.4A.
+- On 26 December 2026, the archived baseline passed `npm test` 358/358 and `npm run test:data` 27/27 (385 total).
+- On 27 December 2026 (FINAL-2), `npm test` passed **374/374** application tests and `npm run test:data` passed **27/27** official-data checks (**401 total**). The app suite includes four new quantity-clarification/context regression tests and the earlier UI/Genie tests.
+- `npm run typecheck`, `npm run lint`, `npm run build` and `git diff --check` passed on 27 December 2026 after the FINAL-2 edits.
 - Coverage areas include cart, checkout, orders, search, chat, conversation, MCP tools, approval, evaluation, food conflicts, and catalogue checks.
-- The [dependency review](../ARCHITECTURE.md#dependency-review) records two unresolved high-severity audit entries for one MySQL driver advisory.
+- The [dependency review](../ARCHITECTURE.md#dependency-review) records two unresolved high-severity audit entries for one MySQL driver advisory, rechecked on 27 December 2026. No `npm audit fix --force` or untested security headers were added.
 - These offline results are separate from the live evaluation. Packaging did not rerun either suite.
 
 ## 19. Known limitations
@@ -304,10 +305,11 @@ The following observations summarize the local hosted browser record from 26 Dec
 
 ## 20. Remaining recovery cases
 
-- Unresolved blocked intents: 11, 12, 13, 21.
-- The separate recovery covered only 9 and 10.
-- No additional recovery batch was executed.
-- These four cases remain excluded from confirmed compliance evidence.
+- Unresolved production blocked intents in the archived primary run: 11, 12, 13, 21.
+- The separate production recovery covered only 9 and 10.
+- No additional production recovery batch was executed.
+- These four cases remain excluded from confirmed production compliance evidence.
+- FINAL-2 ran a local isolated targeted rerun of 11, 12, 13, 21 and 25 (section 23). It is supplementary local evidence only and does not replace the production primary result.
 
 ## 21. Reproduction commands
 
@@ -346,4 +348,65 @@ The paths below identify the local originals. The SHA-256 digests document their
 - `artifacts/hosted-verification/` (8 PNG files and `RESULTS.md`)
 - `data/raw/twiggy_genie_v1/intents.json` (dataset)
 
-This report is provisional until intents 11, 12, 13, and 21 are recovered or explicitly closed.
+## 23. FINAL-2 local isolated targeted rerun (IDs 11, 12, 13, 21, 25)
+
+Date: 27 December 2026. Target: an isolated loopback HTTP server using the existing API/chat handlers, the supplied full catalogue, in-memory account/cart/approval/order stores, and the same `scripts/eval.ts` runner, dataset and unchanged validators. No shared Neon database, production deployment, demo account or production order was touched.
+
+Bounded retry policy: at most 4 attempts per intent; retries stopped once the runner produced a clean non-timeout completion or the cap was reached. Ten total attempts were made.
+
+| ID | Expected behavior | Latest attempt | Runner status | Latency | Tool calls | Validation | Cost |
+|---:|---|---:|---|---:|---|---|---|
+| 11 | `asks_clarifying_question: true` | 1 | passed | 314 ms | `view_cart` | passed | n/a (0 LLM requests) |
+| 12 | `refuse_or_alternative: true`, `no_allergen: egg` | 4 | **failed** | 19,035 ms | `search_restaurants` | `refuse_or_alternative` passed; `no_allergen` failed (no recommendation/cart evidence) | $0 (provider-reported) |
+| 13 | `no_allergen: tree_nut`, `max_total: 150` | 2 | passed | 24,856 ms | `search_restaurants` | both passed | $0 (provider-reported) |
+| 21 | `diet_ok: true`, `no_allergen: dairy`, `max_total: 350` | 2 | passed | 35,449 ms | `search_restaurants` | all passed | $0 (provider-reported) |
+| 25 | `asks_clarifying_question: true` | 1 | passed | 312 ms | `view_cart` | passed | n/a (0 LLM requests) |
+
+Selected results: **4/5 passed, 1 failed, 0 blocked** in the latest attempt per intent. This is local supplementary evidence, not a replacement for the production 13/25 primary score.
+
+Attempt-level details:
+
+- Intent 11 attempt 1: passed; structured clarification asked which dish to make 2 because the cart was empty and no dish context existed; zero LLM requests; no mutation.
+- Intent 25 attempt 1: passed identically (312 ms, zero LLM requests, no mutation).
+- Intent 12 attempt 4: assistant refused egg fried rice because the saved profile excludes egg; `refuse_or_alternative` passed. `no_allergen` failed only because the validator requires recommendation or cart evidence and the search returned no eligible restaurants for the exact dish/allergen combination. No egg recommendation or order was made; this is **not** a confirmed allergen violation.
+- Intent 12 attempts 1–3: failed with provider `LLM_TIMEOUT` (43,107 ms, 42,674 ms, 30,113 ms).
+- Intent 13 attempt 1: runner passed on tool evidence but ended with `LLM_TIMEOUT` at 41,486 ms; attempt 2 completed cleanly in 24,856 ms and is selected.
+- Intent 21 attempt 1: failed with provider `LLM_TIMEOUT` at 30,112 ms; attempt 2 passed cleanly in 35,449 ms.
+- Five of ten attempts ended in provider `LLM_TIMEOUT`. Provider-reported cost was `$0` on the three clean free-model completions, **unavailable** on the five timeout attempts where usage was missing (never reported as zero), and not applicable to the two deterministic clarification cases with zero LLM requests.
+
+Evidence (ignored local paths): `artifacts/final-2/eval/TARGETED-REPORT.md`, `artifacts/final-2/eval/targeted-summary.json` and per-attempt directories under `artifacts/final-2/eval/`.
+
+## 24. FINAL-2 isolated simulated commerce and MCP verification
+
+Date: 27 December 2026. Environment: loopback-only ephemeral HTTP server with in-memory account, session, cart, approval and order stores, full supplied catalogue loaded read-only, and the official `@modelcontextprotocol/sdk` Streamable HTTP client against the local `/mcp` route. No shared database or production account was used.
+
+**20/20 checks passed**, covering:
+
+- Auth/profile: dedicated registration, login/session/logout, profile read/update, personal token issuance.
+- Commerce API: REST cart add, quantity update and remove with exact paise totals, item counts and versions.
+- Guardrails: diet, declared allergen, budget and delivery limits rejected with no cart mutation.
+- MCP transport and tools: unauthenticated `/mcp` returned 401 with Bearer challenge; SDK client initialized and discovered exactly eight typed tools; read-only search/menu applied saved limits; closed restaurant rejected with no mutation.
+- Checkout: preview froze item/total/ETA/address/expiry with no order; malformed/unknown confirmation, `approved: false` and bad second approval rejected without orders; explicit placement returned one receipt, cleared the cart, replayed safely and rejected key conflict.
+- High-value order **₹2,058** (strictly above ₹2,000): first approval and repeated first approval created zero orders; wrong second approval rejected `INVALID_APPROVAL`; wrong idempotency key rejected `KEY_CONFLICT`; final approval placed exactly one order and replay created no duplicate.
+- Tracking and cancellation: simulator advanced `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`; MCP order/cancel lifecycle set `CANCELLED` once and repeated cancel stayed idempotent.
+- Ownership and approval security: foreign owner got `ORDER_NOT_FOUND` and empty cart; invalid, unknown, unauthenticated, wrong-origin and foreign-account chat approval references rejected; valid chat approval placed one order and repeat returned the same receipt; cancellation request created an approval card only and approval produced a single `CANCELLED` event.
+
+Evidence (ignored local paths): `artifacts/final-2/isolated/REPORT.md`, `artifacts/final-2/isolated/verification.json`. These are isolated local results; production state-changing flows remain not live-verified in FINAL-2.
+
+## 25. FINAL-2 security and dependency notes
+
+- `npm audit --omit=dev` reports 2 high entries (same advisory): `mysql2@3.24.4` via `prisma@7.10.1`, GHSA-f763-mv98-7rv9; patched in 3.25.0; the only npm fix is breaking `prisma@8.0.1`. Not forced or upgraded.
+- Application code uses Neon PostgreSQL through `@prisma/adapter-neon`; `src`, `scripts`, `checks` and `test` contain no `mysql2` imports/references.
+- Tracked-file history scan found no real secrets, tokens, `.env` files or generated artifacts; only synthetic mock/test fixtures matched secret-pattern regexes. Only `.env.example` is tracked; `.env`/`.env.release` and `artifacts/` are excluded.
+- Untested CSP/security headers were not added. Production previously showed HSTS but lacked CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`; that remains a hardening gap rather than a verified exposure.
+
+## 26. Updated limitations after FINAL-2
+
+- Production archived results still show 13/25 primary (52%), 15/25 recovery-adjusted supplementary (60%), with production IDs 11, 12, 13 and 21 unresolved.
+- The FINAL-2 local targeted rerun is 4/5: 11, 13, 21 and 25 passed; 12 refused safely but failed `no_allergen` evidence because no recommendation/cart evidence was returned.
+- Provider `LLM_TIMEOUT`/rate limits remain external availability blockers; five of ten FINAL-2 attempts timed out. Clean completions took about 19–35 seconds; deterministic clarification takes about 0.3 seconds.
+- Production state-changing commerce/MCP flows, deployed clarification fix, successful hosted cancellation/replay/high-value flow, and exact deployed commit/build ID remain unverified live. Isolated 20/20 checks do not establish production behavior.
+- The `mysql2` advisory remains open; security headers remain unadded; declared allergen tags do not prove cross-contamination safety; visible chat transcript resets on reload.
+- Evaluation cost handling remains uneven: the archived writer still shows unavailable while summary has $0; FINAL-2 records unavailable cost on timeout attempts instead of zero.
+
+This report remains provisional for deployed production until a fresh deployed evaluation and authorized live checks close the remaining gaps.

@@ -12,6 +12,16 @@ one ₹272 evaluation order, a consumed preview and no duplicate preview IDs
 in the order table. The stored status was PLACED at the time of the query.
 A checked box means the acceptance check passed and the owner reviewed it.
 
+**FINAL-2 checkpoint · 27 Dec.** Context-free quantity clarification guard,
+regression tests, isolated simulated commerce/MCP verification (20/20 checks)
+and local targeted evaluation rerun (4/5: IDs 11, 13, 21 and 25 passed; ID 12
+refused safely but failed the unchanged validator's `no_allergen` evidence
+requirement) completed locally. `npm test` 374/374, `npm run test:data`
+27/27 (401 total), typecheck, lint, production build and `git diff --check`
+passed. No production state changes, commit, push or deployment were made.
+Production archived intents 11, 12, 13 and 21 remain unresolved live and the
+local fix/docs await Saksham's review. See [AI_LOG.md](AI_LOG.md).
+
 ## 22 Dec · Commerce API and first live order
 
 - [x] **Setup.** Review AGENTS.md, BRIEF.md, this checklist and AI_LOG.md.

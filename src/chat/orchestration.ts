@@ -172,18 +172,38 @@ export function parseExplicitQuantity(message: string): ExplicitQuantity {
   return { kind: "none" };
 }
 
+export function parseQuantityEdit(message: string): ExplicitQuantity {
+  const patterns = [
+    /\b(?:make|set|change|update|switch|adjust)\s+(?:it|that|this|them|the\s+quantity|quantity|qty|the\s+order|my\s+order)\s+(?:(?:to|for)\s+)?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)\b(?!\s*(?:people|persons|guests|adults)\b)/i
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(message);
+    if (!match) continue;
+    const value = numberFromToken(match[1]);
+    if (value === null) return { kind: "invalid" };
+    if (!Number.isInteger(value) || value < 1 || value > 100) return { kind: "invalid" };
+    return { kind: "value", quantity: value };
+  }
+  return { kind: "none" };
+}
+
 export function hasExplicitCartMutationRequest(message: string): boolean {
   const lower = message.toLowerCase();
   // Quoted text is not an authorization to mutate the cart.
   const unquoted = lower.replace(/"[^"]*"|'[^']*'/g, " ");
   // Negated requests are never authorization.
-  if (/\b(?:do\s+not|don't|cannot|can't|won't|will\s+not|not|never|no|without|avoid|excluding)\b[^.!?]{0,40}\b(?:add|put|include|order|buy|purchase)\b/.test(unquoted)) {
+  if (/\b(?:do\s+not|don't|cannot|can't|won't|will\s+not|not|never|no|without|avoid|excluding)\b[^.!?]{0,40}\b(?:add|put|include|order|buy|purchase|make|set|change|update)\b/.test(unquoted)) {
     return false;
   }
   // Hypothetical or informational requests are not authorization.
   if (/\b(?:if|unless|suppose|assuming|maybe|perhaps|what\s+if)\b/.test(unquoted)) return false;
   if (/\b(?:how|status|track|history)\b/.test(unquoted) && !/\b(?:please|can you|could you|would you|will you)\b/.test(unquoted)) {
     return false;
+  }
+  const quantityEdit = parseQuantityEdit(message);
+  if (quantityEdit.kind !== "none") {
+    if (/\b(?:should|shall|can|could|may|might)\s+i\b/.test(unquoted)) return false;
+    return true;
   }
   const verb = /\b(?:add|put|include|order|buy|purchase)\b/.test(unquoted);
   if (!verb) return false;

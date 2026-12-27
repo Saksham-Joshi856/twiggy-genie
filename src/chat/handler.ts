@@ -39,6 +39,7 @@ import {
   mergeKnownDishes,
   resolveDishSelection,
   parseExplicitQuantity,
+  parseQuantityEdit,
   hasExplicitCartMutationRequest,
   hasExplicitPreviewRequest,
   extractOrderIdReference,
@@ -685,9 +686,64 @@ async function executeChat(deps: ChatExecutionDeps) {
   };
 
   let stopLoop = false;
+  let contextualDishId: string | undefined;
+  const requestedQuantityEdit = parseQuantityEdit(message);
+  const quantityEdit = hasExplicitCartMutationRequest(message) && requestedQuantityEdit.kind !== "none"
+    ? requestedQuantityEdit
+    : { kind: "none" as const };
+
+  if (quantityEdit.kind !== "none") {
+    if (quantityEdit.kind === "invalid") {
+      stopWithClarification("Choose a whole number of servings from 1 to 100.");
+      stopLoop = true;
+    } else {
+      const target = quantityEdit.quantity;
+      const read = await readCart("Current saved cart before the quantity change");
+      if (!read.cart) {
+        stopWithClarification(`Which dish would you like me to make ${target}? I could not verify your saved cart.`);
+        stopLoop = true;
+      } else if (read.cart.items.length > 1) {
+        const names = read.cart.items
+          .slice(0, 5)
+          .map((item) => `${item.name} (${item.dishId})`)
+          .join(", ");
+        stopWithClarification(`Your cart has multiple dishes: ${names}. Which dish would you like me to make ${target}?`);
+        stopLoop = true;
+      } else if (read.cart.items.length === 1) {
+        const item = read.cart.items[0];
+        contextualDishId = item.dishId;
+        knownDishes = mergeKnownDishes(knownDishes, [{
+          restaurantId: read.cart.restaurant?.restaurantId ?? "",
+          restaurantName: read.cart.restaurant?.name,
+          dishId: item.dishId,
+          dishName: item.name,
+          priceRupees: item.unitRupees,
+          etaMinutes: read.cart.etaMinutes ?? undefined
+        }]);
+      } else {
+        const uniqueContext = new Map<string, LastSearchDish>();
+        for (const dish of knownDishes) if (dish.dishId) uniqueContext.set(dish.dishId, dish);
+        const recent = [...uniqueContext.values()];
+        const selected = workingIntent.selectedDishId ?? workingIntent.dishName;
+        if (!selected && recent.length > 1) {
+          const names = recent.slice(0, 5).map((dish) =>
+            `${dish.dishName ?? dish.dishId}${dish.dishName ? ` (${dish.dishId})` : ""}`
+          ).join(", ");
+          stopWithClarification(`Which dish would you like me to make ${target}? Recent options include ${names}.`);
+          stopLoop = true;
+        } else if (!selected && recent.length === 0) {
+          stopWithClarification(`Which dish would you like me to make ${target}? Your cart is empty and there is no dish selected in this conversation yet.`);
+          stopLoop = true;
+        } else if (recent.length === 1) {
+          contextualDishId = recent[0].dishId;
+        }
+      }
+    }
+  }
 
   try {
     for (let round = 0; round < MAX_LLM_CALLS; round += 1) {
+      if (stopLoop) break;
       if (signal?.aborted) throw new LlmError("ABORTED", "The LLM request was cancelled.");
       const remaining = remainingMs();
       if (remaining <= 0) {
@@ -887,11 +943,14 @@ async function executeChat(deps: ChatExecutionDeps) {
               continue;
             }
             const effectiveNow = effectiveConstraints(workingIntent, saved);
+            const requestedDishId = quantityEdit.kind === "value" && contextualDishId
+              ? contextualDishId
+              : callArgs.dishId;
             const resolution = resolveDishSelection(
               message,
-              callArgs.dishId,
+              requestedDishId,
               knownDishes,
-              effectiveNow.selectedDishId
+              effectiveNow.selectedDishId ?? contextualDishId
             );
             if (!resolution.ok) {
               stopWithClarification(resolution.reason === "unknown"
@@ -900,21 +959,37 @@ async function executeChat(deps: ChatExecutionDeps) {
               stopLoop = true;
               break;
             }
-            const explicitQuantity = parseExplicitQuantity(message);
-            if (explicitQuantity.kind === "invalid") {
-              stopWithClarification("Choose a whole number of servings from 1 to 100.");
-              stopLoop = true;
-              break;
+            let quantity: number | undefined;
+            if (quantityEdit.kind === "value") {
+              const existing = latestCart?.items.find((item) => item.dishId === resolution.dish.dishId);
+              const currentQuantity = existing?.quantity ?? 0;
+              const dishLabel = resolution.dish.dishName ?? resolution.dish.dishId;
+              if (quantityEdit.quantity <= currentQuantity) {
+                stopWithClarification(currentQuantity === quantityEdit.quantity
+                  ? `Your cart already has ${currentQuantity} × ${dishLabel}. Would you like to add a different dish?`
+                  : `Your cart has ${currentQuantity} × ${dishLabel}. I can only add servings, not reduce them. Would you like to add a different dish or adjust the quantity in your cart?`);
+                stopLoop = true;
+                break;
+              }
+              quantity = quantityEdit.quantity - currentQuantity;
+              workingIntent = mergeIntent(workingIntent, { quantity: quantityEdit.quantity }, saved);
+            } else {
+              const explicitQuantity = parseExplicitQuantity(message);
+              if (explicitQuantity.kind === "invalid") {
+                stopWithClarification("Choose a whole number of servings from 1 to 100.");
+                stopLoop = true;
+                break;
+              }
+              quantity = explicitQuantity.kind === "value"
+                ? explicitQuantity.quantity
+                : effectiveNow.quantity;
+              if (quantity === undefined) {
+                stopWithClarification("How many servings should I add?");
+                stopLoop = true;
+                break;
+              }
+              workingIntent = mergeIntent(workingIntent, { quantity }, saved);
             }
-            const quantity = explicitQuantity.kind === "value"
-              ? explicitQuantity.quantity
-              : effectiveNow.quantity;
-            if (quantity === undefined) {
-              stopWithClarification("How many servings should I add?");
-              stopLoop = true;
-              break;
-            }
-            workingIntent = mergeIntent(workingIntent, { quantity }, saved);
             const effectiveAfterQuantity = effectiveConstraints(workingIntent, saved);
             const baseArgs = { ...callArgs, dishId: resolution.dish.dishId, quantity };
             const forwarded = applyIntentToArgs("add_to_cart", baseArgs, effectiveAfterQuantity, { quantity });
