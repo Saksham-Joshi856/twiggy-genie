@@ -12,7 +12,7 @@
   --color-genie: #6d45c6;
   --color-genie-hover: #5632aa;
   --color-lavender: #ede5ff;
-  --color-success: #25835b;
+  --color-success: #217a54;
   --color-danger: #b42318;
   --color-danger-deep: #921d14;
   --color-warning: #ad5d0a;
@@ -624,6 +624,11 @@ input { accent-color: var(--color-genie); }
 .account-utility-link:hover { text-decoration: underline; }
 .account-dialog .account-utility-link.is-quiet { color: var(--color-muted); }
 .account-utility small { font-size: 11px; line-height: 1.45; }
+
+@media (max-width: 600px) {
+  /* 16px fields stop iOS Safari from zooming the page on focus. */
+  .account-dialog input:not([type=checkbox]), .account-dialog select { font-size: 16px; }
+}
 
 @media (max-width: 420px) {
   .account-row { grid-template-columns: minmax(0, 1fr); }

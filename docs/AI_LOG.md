@@ -1610,3 +1610,86 @@ Codex ran `npm test` (367 passed), `npm run test:data` (27 passed), `npm run lin
 Browser checks used the local catalogue handler with intercepted API calls. No real credentials, hosted services, model calls or orders were exercised. No changes to backend contracts, cart policy, approval logic, database, configuration or mascot. Per-dish Jain status, rating, cuisine and allergens are absent from search results and omitted from cards. Further photography needs licensed or original 3:2 assets mapped to dishes. Other browsers and assistive technology remain unverified. Saksham’s UI-1B review is pending. No staging, commit, push or deployment.
 
 Suggested commit message — `feat(ui): redesign catalogue discovery and supporting landing sections`
+
+## 27 December 2026 · UI-3 · Genie chat and order workspace
+
+Saksham authorized Phase UI-3 on `redesign/ui-v2` after UI-1B at `891c50a`. Freebuff redesigned the Genie workspace and verified it before Saksham reviewed and committed it as `5fda7e9` (“Redesign Genie chat and order workspace”).
+
+| Files | Purpose |
+| --- | --- |
+| `src/app/genie/genie-chat.tsx` | Three-column workspace: welcome view with mascot and starter prompts that fill the composer, editable preferences, recommendation and tool cards, read-only shared-cart summary, approvals, receipts, tracking, cancellation, auto-scroll that yields when the user scrolls up, and error recovery. Existing handlers, request bodies, locks, SSE events and prompt handoff were preserved. |
+| `src/app/genie/genie.css` | Shared-token styling, responsive layout, reduced-motion support and contrast-safe colours. |
+| `src/genie/view.ts` | Pure helpers for tool step labels, latest-turn constraints, conversation chips and the current order summary. |
+| `test/genie-ui.test.ts` | Three focused regression tests for those helpers. |
+
+**Automated checks.** `npm test` passed 370 tests (367 plus 3 new), `npm run test:data` passed 27 tests (397 total). `npm run typecheck`, `npm run lint`, `npm run build` and `git diff --check` passed.
+
+**Browser checks with fixtures.** Headless Chrome at 390, 768, 1024 and 1440 px used intercepted `/api/*` fixtures. Flows covered starter-fill without send, search recommendations, single approval, high-value second approval, receipt, tracking, cancellation approval, stop and error recovery. No console errors and no horizontal overflow were reported. Tool labels came from server states, recommendation cards showed only authoritative fields, and the order summary stayed read-only.
+
+No backend, Prisma, MCP, commerce, auth, SSE, approval or environment files changed. Real hosted services and orders were not called. Saksham committed this phase as `5fda7e9`.
+
+## 27 December 2026 · UI-4 · Final integration and release readiness
+
+Saksham authorized UI-4. Freebuff confirmed a clean `redesign/ui-v2` at `5fda7e9`; `main` was not changed. Baseline checks passed: 370 application tests, 27 data tests, typecheck, lint, production build and diff whitespace.
+
+### Changes by file
+
+| Files | Purpose |
+| --- | --- |
+| `src/app/genie/genie.css` | Tablet layout (901–1119 px) chat height now leaves room for the preferences strip, so the composer stays in view at 1024×768. |
+| `src/app/globals.css` | Mobile account dialog inputs and selects use 16px text at 600 px and below. The success token changes from `#25835b` to `#217a54` so small success text meets AA contrast on pale green tints. |
+| `src/app/discovery.css` | Mobile sort select and MCP endpoint input use 16px text at 600 px and below. |
+| `README.md`, `docs/AI_LOG.md` | Record UI-3 and UI-4 work, checks, limitations and the suggested commit. |
+| `artifacts/ui-4/` (ignored) | 74 final screenshots: pages at five widths, critical journeys, and the tablet fix before and after. |
+
+No Prisma schema or migration, database code, MCP tool or transport, commerce rule, auth contract, LLM orchestration, SSE contract, approval or cancellation security, evaluation script, production configuration or `main` branch changed. No new dependency or environment variable was added.
+
+### Issues found and resolved
+
+1. **Genie composer below the fold at 1024×768.** At the 901–1119 px layout the preferences strip moves above the chat, but the chat height subtracted only 150 px. At 1024×768 the chat card ended at 834 px and the prompt box ended at 771 px in a 768 px viewport. The height is now `clamp(440px, calc(100dvh - var(--header-height) - 230px), 820px)`. Retested at 1024×768, 1119×768, 1100×900, 901×768, 768×1024 and 390×844: the prompt box is fully visible, including with a populated conversation, and there is no horizontal overflow. Evidence is in `artifacts/ui-4/fixes/`.
+2. **Mobile form text below 16px.** The filter sheet used 16px fields, but account dialog fields used 15px, the MCP endpoint 12px and the sort select 13px. On iOS Safari such fields trigger page zoom on focus. These controls now use 16px at 600 px and below. Checked at 390 and 360 px: no horizontal overflow, the header layout is unchanged, and sign-up, profile and token panels still scroll inside their dialogs. The guest city select in the header stays at 13px because 16px pushed the navigation to the viewport edge at 390px; this is recorded as a limitation.
+
+3. **Success text contrast below AA.** `--color-success: #25835b` gave 4.69:1 on white but 4.41:1 on the 7% green tint behind the 10px delivered-order badge and 4.41:1 on the receipt tint, below the 4.5:1 AA minimum for small text. The token is now `#217a54`, which gives 5.28:1 on white, 5.00:1 on the page background and 4.96:1 on the order tint. The slightly darker green keeps all success states consistent across orders, receipts, tool steps and icons.
+
+No other genuine visual inconsistency was found in typography, spacing, colours, buttons, cards, loading states or responsive behaviour. Shared tokens already cover these surfaces, so no further styling was changed. Sampled token pairs now range from 5.00:1 to 14.97:1 on the page background and white surfaces.
+
+### Browser audit with fixtures and local catalogue (Freebuff)
+
+Headless Chrome used a temporary CDP harness outside the repository. Guest homepage and discovery checks used the real local `/api/search` handler against the local catalogue. Signed-in states, dialogs, cart, checkout, orders and Genie used isolated mocked `/api/*` fixtures; no hosted environment was called. Widths were 390, 768, 1024, 1440 and 1920 px.
+
+- **Layout and overflow:** Homepage, discovery, Genie welcome and chat, cart, checkout, orders, auth, profile, tokens and MCP sections had no horizontal overflow at the five widths. The cart and orders drawers fill 390×844 and stay 420 px wide on desktop. The account dialog fits 352×760 with internal scrolling.
+- **Keyboard and focus:** Tabbing through the page header, Genie controls, composer and open cart drawer showed a visible focus ring (3px solid) on each control. The composer shows its focus ring on the wrapping box. Edge-to-edge dialog focus stayed inside the open dialog, and Escape closed the cart.
+- **Names and targets:** No visible button lacked a name. The smallest measured controls in the tested flows were 34×32 px (cart quantity) and 42–46 px for main actions and mobile approvals. Two inline text-style buttons in the MCP paragraph are about 25 px tall; this passes the WCAG 2.5.8 AA 24 px minimum.
+- **Loading and errors:** Loading states appeared for orders, checkout preview and token loading. Forced failures showed recoverable messages for search, cart read and edit, preview, orders, login, sign-up, profile, Genie and stopped generation. The only console errors were the expected HTTP 401, 409 and 503 responses from those forced failures; there were no JavaScript exceptions.
+
+### Critical journeys verified
+
+- Catalogue search, cuisine toggle, mobile filter sheet, quick presets, dish-name search, reset, empty result and search retry.
+- Saved diet and allergen limits sent with search; profile save updated both the active-limit chips and the next search.
+- Guest add-to-cart opened sign-in; sign-in failed once and then succeeded without echoing the password; registration failed once and then succeeded.
+- Homepage prompt carried through sign-in to the Genie composer without sending; only an explicit send started chat and rendered three read-only recommendation cards.
+- Shared cart add, increment, decrement, remove and clear, with `If-Match` versions and a failed edit recovered by retry.
+- Order preview countdown, preview failure and recovery, single approval with an uncertain response retried with the same confirmation ID and idempotency key, receipt, and tracking from the receipt.
+- High-value checkout showed two steps; the first approval did not place the order; the second required the checkbox and sent the same key with `secondApprovalId`; mobile approval buttons were visible and usable at 390 px.
+- Orders list, order detail, cancellation keep and confirm, older/newer pagination, orders read error and refresh.
+- Session expiry (401 on orders) returned the header to signed-out state; signing in again restored the session.
+- Genie: preferences and cart panels at 390 px, single approval, second approval, receipt, track order, cancellation request and approval, stop, error and edit-prompt recovery, new-conversation reset, and MCP endpoint copy.
+
+### Real integration smoke status
+
+- Real local guest search returned four dishes for vegetarian, peanut-excluded, under ₹300 and 30 minutes.
+- One limited real smoke call used the local dev server, real database and configured model with the public demo account. Sign-in returned 200. One read-only Genie prompt (“Suggest one vegetarian dish… Do not add anything to the cart and do not place an order.”) returned HTTP 200 JSON in about 27 seconds, recommending Mysore Masala Dosa within the saved limits. Orders stayed at 0 before and after, and the cart stayed empty.
+- Because the request used the default `Accept` header, `/api/chat` used its JSON path. The streaming path is selected only when `Accept` includes `text/event-stream`; real streaming was not called again, to avoid more model quota. SSE was covered by fixtures.
+- No credential, cookie or token was printed or stored. No real order, approval, cancellation, hosted deploy check or external MCP client call was made in this phase.
+
+### Final checks
+
+`npm test` (370 passed), `npm run test:data` (27 passed), `npm run typecheck`, `npm run lint`, `npm run build` and `git diff --check` all passed. `git status --short` showed only the three CSS files, `README.md` and `docs/AI_LOG.md`. Tracked files include no credentials, logs, temporary files or artifacts; `artifacts/` is excluded through `.git/info/exclude`. The production build passes with the unchanged Next.js 16 configuration and no new environment variables or dependencies. Vercel compatibility is unchanged from the last successful deployment.
+
+### Remaining limitations and unverified items
+
+- Real iOS Safari, Android Chrome, Firefox, screen readers and 200% zoom were not tested; this machine only had desktop Chrome.
+- Hosted production was not rechecked after this phase, since nothing was deployed. Existing project limits remain: hosted success-path cancellation, replay and high-value checkout unverified; evaluation intents 11, 12, 13 and 21 unresolved; `mysql2` advisory unresolved; partial usage accounting; visible chat resets on reload; limited real dish photography; 13px guest city select in the mobile header; Git reports Windows line-ending warnings.
+- Saksham’s UI-4 review is pending. Nothing was staged, committed, merged, pushed or deployed.
+
+Suggested commit message — `chore(ui): finish UI-4 release audit and mobile polish`

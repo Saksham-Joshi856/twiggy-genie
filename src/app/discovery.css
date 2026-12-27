@@ -261,14 +261,14 @@
   .results-header h3 { font-size: 20px; }
   .results-header .match-count { font-size: 12px; }
   .sheet-open { margin-left: 0; }
-  .workspace .sort { width: 160px; }
+  .workspace .sort { width: 160px; font-size: 16px; }
   .how ol { grid-template-columns: 1fr; gap: 24px; }
   .how li { padding-left: 62px; }
   .how li > span { position: absolute; left: 0; }
   .how h3 { margin-top: 0; }
   .mcp code { font-size: 12px; }
   .endpoint { flex-direction: column; }
-  .endpoint input { flex: none; height: 44px; font-size: 12px; padding: 0; }
+  .endpoint input { flex: none; height: 44px; font-size: 16px; padding: 0; }
   .footer-links nav { gap: 0 16px; }
 }
 @media (max-width: 410px) {

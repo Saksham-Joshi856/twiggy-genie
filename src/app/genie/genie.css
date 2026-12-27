@@ -913,7 +913,7 @@
   .genie-prefs { position: static; max-height: none; overflow: visible; }
   .genie-prefs-body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
   .genie-pref-group + .genie-pref-group { border-top: 0; border-left: 1px solid var(--color-line); padding-top: 0; padding-left: 16px; }
-  .genie-chat { height: clamp(500px, calc(100dvh - var(--header-height) - 150px), 820px); }
+  .genie-chat { height: clamp(440px, calc(100dvh - var(--header-height) - 230px), 820px); }
 }
 
 /* Mobile: single column, chat-sized conversation, collapsible preferences and cart. */
