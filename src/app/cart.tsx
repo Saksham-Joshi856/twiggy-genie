@@ -164,6 +164,9 @@ function CartSession({ children }: { children: ReactNode }) {
   }, [viewKey, request]);
 
   const warning = error || cart?.problem?.reason;
+  const usedPercent = cart && cart.budgetPaise > 0
+    ? Math.min(100, Math.round((cart.totalPaise / cart.budgetPaise) * 100))
+    : 0;
   return <CartContext.Provider value={{ count: cart?.itemCount ?? 0, busy, show, add, cart, error, refresh }}>
     {children}
     <dialog className="cart-drawer" ref={dialog} aria-labelledby="cart-title"
@@ -179,7 +182,12 @@ function CartSession({ children }: { children: ReactNode }) {
           <div><h2 id="cart-title">Your cart</h2><p>{cart?.restaurant?.name ?? user?.profile.city}</p></div>
           <button type="button" aria-label="Close cart" onClick={close}>×</button>
         </div>
-        {busy && <p role="status">Checking your cart…</p>}
+        {busy && (
+          <p className="cart-busy" role="status">
+            <span className="sr-only">Checking your cart…</span>
+            <span className="cart-busy-bar" aria-hidden="true" />
+          </p>
+        )}
         {warning && <p role="alert">{warning}</p>}
         {!cart && !busy && <button className="cart-link" onClick={() => interact()}>Refresh cart</button>}
         {cart && !cart.items.length && !busy && <div className="cart-empty">
@@ -189,7 +197,7 @@ function CartSession({ children }: { children: ReactNode }) {
         </div>}
         {cart && cart.items.length > 0 && <>
           <ul aria-label="Cart items" aria-busy={busy}>
-            {cart.items.map(line => <li key={line.dishId}>
+            {cart.items.map(line => <li key={line.dishId} className="cart-item">
               <div className="cart-row"><strong>{line.name}</strong><b>{money(line.linePaise)}</b></div>
               <small>{money(line.unitPaise)} each</small>
               <div className="cart-row">
@@ -207,14 +215,29 @@ function CartSession({ children }: { children: ReactNode }) {
           </ul>
           <div className="cart-totals" aria-live="polite">
             <div className="cart-row"><strong>Subtotal</strong><b>{money(cart.totalPaise)}</b></div>
-            <div className="cart-row"><span>Budget left</span><span>{money(cart.remainingPaise)}</span></div>
             <div className="cart-row"><span>Estimated delivery</span>
               <span>{cart.etaMinutes === null ? "Unavailable" : cart.etaMinutes + " min"}</span></div>
           </div>
-          <p className="cart-limits">{dietLabels[cart.diet]} · Up to {money(cart.budgetPaise)}
-            {cart.maxMinutes !== null && " · " + cart.maxMinutes + " min max"}
-            {cart.allergens.length > 0 && <><br />Excluding {cart.allergens.map(tag => allergenLabels[tag]).join(", ")} tags</>}
-            <br />Extra search limits stay until the cart is empty.</p>
+          <div className="cart-budget">
+            <div className="cart-budget-head">
+              <span>Subtotal <b>{money(cart.totalPaise)}</b></span>
+              <span>Budget <b>{money(cart.budgetPaise)}</b></span>
+            </div>
+            <div className="cart-budget-track" role="progressbar" aria-label="Budget used"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPercent}
+              aria-valuetext={money(cart.totalPaise) + " of " + money(cart.budgetPaise)}>
+              <span style={{ width: usedPercent + "%" }} />
+            </div>
+            <p className="cart-budget-note">{money(cart.remainingPaise)} left · {usedPercent}% of budget</p>
+          </div>
+          <ul className="cart-limits-chips" aria-label="Active limits">
+            <li>{dietLabels[cart.diet]}</li>
+            {cart.maxMinutes !== null && <li>{cart.maxMinutes} min max</li>}
+            {cart.allergens.length > 0
+              ? <li>Excluding {cart.allergens.map(tag => allergenLabels[tag]).join(", ")}</li>
+              : <li>No excluded allergens</li>}
+          </ul>
+          <p className="cart-limits">Extra search limits stay until the cart is empty.</p>
           <button className="account-toggle cart-continue" disabled={busy || !!cart.problem}
             onClick={() => setReview(cart.version)}>Review order</button>
           <button className="cart-link" disabled={busy}

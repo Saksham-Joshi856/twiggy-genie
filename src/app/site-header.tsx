@@ -41,8 +41,8 @@ export function SiteHeader() {
             onClick={() => orders()}><Icon name="orders" size={20} /><span>Orders</span></button>}
           <button type="button" className="cart-open" onClick={cart.show} disabled={!ready}
             aria-label={user ? "Open cart, " + cart.count + " items" : "Sign in to view cart"}>
-            <Icon name="cart" size={21} />
-            {cart.count > 0 && <span>{cart.count > 99 ? "99+" : cart.count}</span>}
+            <Icon name="cart" size={20} />
+            {cart.count > 0 && <span className="cart-count">{cart.count > 99 ? "99+" : cart.count}</span>}
           </button>
           <button type="button" className="account-toggle" onClick={open} disabled={!ready}>
             {ready ? user ? "Profile" : "Sign in" : "…"}

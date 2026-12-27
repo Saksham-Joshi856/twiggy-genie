@@ -7,7 +7,10 @@ import { batchSize, dishResults } from "./dish-results";
 import { Icon } from "./symbols";
 
 import { useAccount } from "./account";
-import { allergenLabels as allergens, defaultDeliveryMinutes, destinations, toPaise, type City, type Preferences } from "../commerce/preferences";
+import {
+  allergenLabels as allergens, defaultDeliveryMinutes, destinations, dietLabels, toPaise,
+  type City, type Preferences
+} from "../commerce/preferences";
 
 async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: string, profile?: Preferences) {
   const fields = new FormData(form);
@@ -59,8 +62,18 @@ function SearchForm() {
   const [state, setState] = useState<{ results?: Match[]; filters?: SearchLimits; error?: string }>({});
   const [sort, setSort] = useState("eta");
   const [limit, setLimit] = useState(batchSize);
+  const [preset, setPreset] = useState<string>();
   const results = state.results && dishResults(state.results, sort, limit);
   const loading = !state.results && !state.error;
+  const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const savedLimits = profile && [
+    dietLabels[profile.diet],
+    money.format(profile.budgetPaise / 100),
+    profile.allergens.length
+      ? "No " + profile.allergens.map(tag => allergens[tag].toLowerCase()).join(", ")
+      : "No allergen exclusions",
+    deliveryLimit + " min"
+  ].join(" • ");
 
   const runSearch = useCallback(() => {
     active.current?.abort();
@@ -104,124 +117,143 @@ function SearchForm() {
     submit();
   }
 
+  function applyPreset(kind: "vegetarian" | "peanut-free" | "quick" | "spicy") {
+    setPreset(kind);
+    applyQuickFilter(kind);
+  }
+
   return (
     <div className="workspace">
-      <form className="filters panel" ref={form} onSubmit={event => { event.preventDefault(); submit(); }}>
-        <div className="flex items-center justify-between">
-          <div className="filter-title"><span className="filter-icon"><Icon name="sliders" size={19} /></span><h2>Fine-tune your search</h2></div>
+      <form className="filters panel" ref={form} onSubmit={event => { event.preventDefault(); submit(); }}
+        onChange={() => setPreset(undefined)}>
+        <div className="filters-body">
+          <div className="filter-title"><span className="filter-icon"><Icon name="sliders" size={18} /></span><h2>Fine-tune your search</h2></div>
+
+          <div className="quick-filters" aria-label="Quick search presets">
+            <div className="quick-filter-list">
+              <button type="button" className="quick-chip"
+                aria-pressed={preset === "vegetarian"} onClick={() => applyPreset("vegetarian")}>Vegetarian under ₹300</button>
+              <button type="button" className="quick-chip"
+                aria-pressed={preset === "peanut-free"} onClick={() => applyPreset("peanut-free")}>Exclude peanut tags</button>
+              <button type="button" className="quick-chip"
+                aria-pressed={preset === "quick"} onClick={() => applyPreset("quick")}>Within 30 min</button>
+              <button type="button" className="quick-chip"
+                aria-pressed={preset === "spicy"} onClick={() => applyPreset("spicy")}>Extra spicy</button>
+            </div>
+          </div>
+
+          {profile ? <>
+            <input name="city" type="hidden" value={city} />
+            <button type="button" className="profile-summary" onClick={open}>
+              <span className="profile-summary-head">Active limits <span className="profile-summary-edit">Edit</span></span>
+              <span className="profile-summary-limits">{savedLimits}</span>
+            </button>
+          </> : <label>Delivery city
+            <span className="control"><select name="city" value={city} onChange={event => changeCity(event.target.value as City)}>
+              {Object.keys(destinations).map(c => <option key={c}>{c}</option>)}
+            </select><Icon name="down" /></span>
+          </label>}
+          <label className="control search-box">
+            <Icon name="search" size={18} />
+            <input name="dishName" type="search" placeholder="Search for a dish" aria-label="Dish name" />
+          </label>
+
+          <div className="field-row">
+            <label>Cuisine<span className="control"><select name="cuisine">
+              <option value="">Any</option>
+              {["Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"]
+                .map(c => <option key={c}>{c}</option>)}
+            </select><Icon name="down" /></span></label>
+            <label>Min. rating<span className="control"><select name="minRating">
+              <option value="0">Any</option>
+              {[3, 3.5, 4, 4.5].map(r => <option key={r} value={r}>{r}+</option>)}
+            </select><Icon name="down" /></span></label>
+          </div>
+
+          <div className="field-row">
+            <label>Dietary preference
+              <span className="control">
+                <select name="diet" defaultValue={profile?.diet ?? "veg"}>
+                  <option value="veg">Vegetarian</option>
+                  <option value="jain">Jain</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="nonveg">Non-vegetarian</option>
+                </select>
+                <Icon name="down" />
+              </span>
+            </label>
+            <label>Max delivery
+              <span className="control">
+                <input name="maxMinutes" type="number" min="0" required
+                  max={profile?.maxDeliveryMinutes ?? undefined} defaultValue={deliveryLimit} />
+                <span>min</span>
+              </span>
+            </label>
+          </div>
+
+          <div className="field-row budget-row">
+            <label>Budget
+              <span className="control">
+                <span>₹</span>
+                <input name="budgetRupees" type="number" min="0" step="0.01" required defaultValue={profile ? profile.budgetPaise / 100 : 300} />
+              </span>
+            </label>
+            <div className="budget-mode" role="group" aria-label="Budget cap">
+              <label><input type="radio" name="budgetMode" value="under" defaultChecked={!profile} /> Under</label>
+              <label><input type="radio" name="budgetMode" value="upTo" defaultChecked={!!profile} /> Up to</label>
+            </div>
+          </div>
+
+          <fieldset>
+            <legend>Minimum spice level</legend>
+            <div className="spice">
+              {[0, 1, 2, 3, 4, 5].map(level => (
+                <label key={level}>
+                  <input type="radio" className="sr-only" name="minSpice" value={level} defaultChecked={level === (profile || city !== "Bengaluru" ? 0 : 4)} />
+                  <span>{level}</span>
+                </label>
+              ))}
+            </div>
+            <div className="spice-scale"><span>Mild</span><span>Hot</span></div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Allergens to avoid</legend>
+            <div className="allergens">
+              {/* Disabled checkboxes are omitted from FormData. Send the saved tags too. */}
+              {profile?.allergens.map(tag => <input key={tag} type="hidden" name="allergens" value={tag} />)}
+              {Object.entries(allergens).map(([tag, name]) => (
+                <label key={tag}>
+                  <input className="sr-only" type="checkbox" value={tag} name="allergens" disabled={profile?.allergens.some(t => t === tag)} defaultChecked={profile ? profile.allergens.some(t => t === tag) : tag === "peanut"} />
+                  <span><Icon name="check" size={14} />{name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="filter-actions">
+          <button className="submit" disabled={loading}>
+            <Icon name="search" size={18} />{loading ? "Searching…" : "Search dishes"}
+          </button>
           <button type="button" className="reset" onClick={() => {
+            setPreset(undefined);
             if (!profile) changeCity("Bengaluru");
             form.current?.reset();
             setSort("eta");
             submit();
           }}>Reset</button>
         </div>
-        <div className="quick-filters" aria-label="Quick search presets">
-          <p>QUICK START</p>
-          <div className="quick-filter-list">
-            <button type="button" onClick={() => applyQuickFilter("vegetarian")}>Vegetarian under ₹300</button>
-            <button type="button" onClick={() => applyQuickFilter("peanut-free")}>Exclude peanut tags</button>
-            <button type="button" onClick={() => applyQuickFilter("quick")}>Within 30 min</button>
-            <button type="button" onClick={() => applyQuickFilter("spicy")}>Extra spicy</button>
-          </div>
-        </div>
-
-        {profile ? <>
-          <input name="city" type="hidden" value={city} />
-          <button type="button" className="profile-summary" onClick={open}>
-            {city} · Edit profile<br />Saved diet, allergens, budget and {deliveryLimit} min limit apply.
-          </button>
-        </> : <label>Delivery city
-          <span className="control"><select name="city" value={city} onChange={event => changeCity(event.target.value as City)}>
-            {Object.keys(destinations).map(c => <option key={c}>{c}</option>)}
-          </select><Icon name="down" /></span>
-        </label>}
-        <label className="control search-box">
-          <Icon name="search" size={20} />
-          <input name="dishName" type="search" placeholder="Search for a dish" aria-label="Dish name" />
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label>Cuisine<span className="control"><select name="cuisine">
-            <option value="">Any</option>
-            {["Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"]
-              .map(c => <option key={c}>{c}</option>)}
-          </select><Icon name="down" /></span></label>
-          <label>Min. rating<span className="control"><select name="minRating">
-            <option value="0">Any</option>
-            {[3, 3.5, 4, 4.5].map(r => <option key={r} value={r}>{r}+</option>)}
-          </select><Icon name="down" /></span></label>
-        </div>
-        <label>Dietary preference
-          <span className="control">
-            <select name="diet" defaultValue={profile?.diet ?? "veg"}>
-              <option value="veg">Vegetarian</option>
-              <option value="jain">Jain</option>
-              <option value="eggetarian">Eggetarian</option>
-              <option value="nonveg">Non-vegetarian</option>
-            </select>
-            <Icon name="down" />
-          </span>
-        </label>
-
-        <div className="grid grid-cols-2 gap-3">
-          <label>Budget
-            <span className="control">
-              <span>₹</span>
-              <input name="budgetRupees" type="number" min="0" step="0.01" required defaultValue={profile ? profile.budgetPaise / 100 : 300} />
-            </span>
-          </label>
-          <label>Max delivery
-            <span className="control">
-              <input name="maxMinutes" type="number" min="0" required
-                max={profile?.maxDeliveryMinutes ?? undefined} defaultValue={deliveryLimit} />
-              <span>min</span>
-            </span>
-          </label>
-        </div>
-        <div className="budget-mode flex gap-4">
-          <label><input type="radio" name="budgetMode" value="under" defaultChecked={!profile} /> Under</label>
-          <label><input type="radio" name="budgetMode" value="upTo" defaultChecked={!!profile} /> Up to</label>
-        </div>
-
-        <fieldset>
-          <legend>Minimum spice level</legend>
-          <div className="spice grid grid-cols-6 gap-1.5">
-            {[0, 1, 2, 3, 4, 5].map(level => (
-              <label key={level}>
-                <input type="radio" className="sr-only" name="minSpice" value={level} defaultChecked={level === (profile || city !== "Bengaluru" ? 0 : 4)} />
-                <span>{level}</span>
-              </label>
-            ))}
-          </div>
-          <div className="flex justify-between text-xs font-normal text-muted mt-1.5"><span>Mild</span><span>Hot</span></div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Allergens to avoid</legend>
-          <div className="allergens flex flex-wrap gap-2">
-            {/* Disabled checkboxes are omitted from FormData. Send the saved tags too. */}
-            {profile?.allergens.map(tag => <input key={tag} type="hidden" name="allergens" value={tag} />)}
-            {Object.entries(allergens).map(([tag, name]) => (
-              <label key={tag}>
-                <input className="sr-only" type="checkbox" value={tag} name="allergens" disabled={profile?.allergens.some(t => t === tag)} defaultChecked={profile ? profile.allergens.some(t => t === tag) : tag === "peanut"} />
-                <span><Icon name="check" size={15} />{name}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <button className="submit flex items-center justify-center gap-2" disabled={loading}>
-          <Icon name="search" size={20} />{loading ? "Searching…" : "Search dishes"}
-        </button>
       </form>
 
       <section aria-busy={loading} aria-label="Search results">
-        <div className="results-header flex items-center justify-between gap-3">
+        <div className="results-header">
           <div>
             <h2>Matching dishes</h2>
             <p className="match-count" role="status">{results?.summary}</p>
           </div>
           <label className="sort">
-            <Icon name="sort" size={17} />
+            <Icon name="sort" size={16} />
             <select aria-label="Sort dishes" value={sort} onChange={event => {
               setSort(event.target.value);
               setLimit(batchSize);
@@ -229,7 +261,7 @@ function SearchForm() {
               <option value="eta">Fastest first</option>
               <option value="price">Lowest price</option>
             </select>
-            <Icon name="down" size={15} />
+            <Icon name="down" size={14} />
           </label>
         </div>
         {loading && <p className="notice panel" role="status">Searching the catalogue…</p>}

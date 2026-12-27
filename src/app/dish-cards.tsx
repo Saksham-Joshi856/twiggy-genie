@@ -13,6 +13,22 @@ function illustration(dish: string, variant: number) {
   return "";
 }
 
+// Search results do not carry a cuisine, so the photo-less card names the dish's
+// category from its name. Unknown dishes fall back to the monogram alone.
+const cuisines: [RegExp, string][] = [
+  [/dosa|idli|vada|pongal|upma|uttapam|sambar|rasam/i, "South Indian"],
+  [/biryani|kebab|naan|paneer|chole|dal|curry|tikka|paratha|thali|rogan/i, "North Indian"],
+  [/noodle|manchurian|chilli|schezwan|fried rice|momo|chowmein/i, "Chinese"],
+  [/fish|prawn|crab|seafood/i, "Seafood"],
+  [/cake|kulfi|rabri|gulab|halwa|payasam|ice cream/i, "Desserts"],
+  [/pasta|pizza|sandwich|burger/i, "Continental"],
+  [/chaat|pani puri|pav bhaji|vada pav|samosa/i, "Street Food"],
+];
+
+function cuisineOf(dish: string) {
+  return cuisines.find(([test]) => test.test(dish))?.[1];
+}
+
 const labels = { veg: "Veg", egg: "Egg", meat: "Non-veg", unknown: "Unknown" };
 
 export function DishCards({ matches, filters }: { matches: Match[]; filters: SearchLimits }) {
@@ -22,22 +38,28 @@ export function DishCards({ matches, filters }: { matches: Match[]; filters: Sea
     <ul className="cards grid gap-5">
       {matches.map(row => {
         const photo = illustration(row.dish, Number(row.dishId.slice(-1)));
+        const cuisine = cuisineOf(row.dish);
         return (
           <li key={row.dishId} className="dish-card panel">
-            <div className={"photo " + photo}>
-              {!photo && <Icon name="bowl" size={52} />}
-              <span className="eta font-mono"><Icon name="clock" size={15} />{row.etaMinutes} min est.</span>
+            <div className={"card-media" + (photo ? " has-photo " + photo : " no-photo")}>
+              {!photo && <span className="plate-monogram" aria-hidden="true">{row.dish.trim().slice(0, 1)}</span>}
+              {!photo && cuisine && <span className="cuisine-tag">{cuisine}</span>}
+              <span className={"diet " + row.kind} role="img" aria-label={labels[row.kind]} title={labels[row.kind]} />
+              <span className="eta"><Icon name="clock" size={14} />{row.etaMinutes} min</span>
             </div>
             <div className="details">
               <div className="dish-heading">
-                <span className={"diet " + row.kind} role="img" aria-label={labels[row.kind]} title={labels[row.kind]} />
-                <span className="diet-label">{labels[row.kind]}</span>
                 <h2>{row.dish}</h2>
               </div>
-              <p className="restaurant"><Icon name="store" size={15} />{row.restaurant}</p>
+              <p className="restaurant"><Icon name="store" size={14} /><span>{row.restaurant}</span></p>
               <div className="dish-meta">
                 <strong>{price.format(row.totalPaise / 100)}</strong>
-                <span className="heat"><Icon name="pepper" size={16} />{row.spiceLevel}/5 spice</span>
+                <span className="spice-meter" role="img" aria-label={"Spice level " + row.spiceLevel + " of 5"}>
+                  <Icon name="pepper" size={13} />
+                  {[1, 2, 3, 4, 5].map(level => (
+                    <span key={level} className={level <= row.spiceLevel ? "on" : undefined} />
+                  ))}
+                </span>
               </div>
               <button type="button" className="cart-add" disabled={busy}
                 aria-label={"Add " + row.dish + " from " + row.restaurant + " to cart"}

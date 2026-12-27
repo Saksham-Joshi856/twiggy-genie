@@ -162,36 +162,52 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             {mode === "signup" && <small>Use at least 12 characters.</small>}
           </>}
           {mode !== "login" && <>
-            <label>Delivery city<select name="city" defaultValue={city}>
-              {Object.keys(destinations).map(c => <option key={c}>{c}</option>)}
-            </select></label>
-            <label>Delivery address<input name="deliveryAddress" required maxLength={300}
-              autoComplete="street-address" defaultValue={profile?.deliveryAddress} /></label>
-            <small>Demo delivery times use a central point in your city.</small>
-            <label>Diet<select name="diet" required defaultValue={profile?.diet ?? ""}>
-              <option disabled value="">Select your diet</option>
-              {Object.entries(dietLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label>
-            <label>Default budget (₹)<input name="budget" type="number" min="0" max="21474836.47" step="0.01"
-              required defaultValue={profile ? profile.budgetPaise / 100 : 500} /></label>
-            <label>Maximum delivery time (minutes)
-              <input name="maxDeliveryMinutes" type="number" min="1" max={maxDeliveryWindow} step="1"
-                required defaultValue={profile?.maxDeliveryMinutes ?? defaultDeliveryMinutes} />
-            </label>
-            <small>Search can use a shorter delivery time. To allow more time, change it here.</small>
-            <fieldset><legend>Allergens to avoid</legend>
-              <div className="account-tags">
-                {Object.entries(allergenLabels).map(([tag, label]) =>
-                  <label key={tag}><input type="checkbox" name="allergens" value={tag}
-                    defaultChecked={profile?.allergens.some(t => t === tag)} /> {label}</label>)}
+            <section className="account-section">
+              <h3>Delivery details</h3>
+              <label>Delivery city<select name="city" defaultValue={city}>
+                {Object.keys(destinations).map(c => <option key={c}>{c}</option>)}
+              </select></label>
+              <label>Delivery address<input name="deliveryAddress" required maxLength={300}
+                autoComplete="street-address" defaultValue={profile?.deliveryAddress} /></label>
+              <small>Demo delivery times use a central point in your city.</small>
+            </section>
+            <section className="account-section">
+              <h3>Dining guardrails</h3>
+              <div className="account-row">
+                <label>Diet<select name="diet" required defaultValue={profile?.diet ?? ""}>
+                  <option disabled value="">Select your diet</option>
+                  {Object.entries(dietLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select></label>
+                <label>Default budget (₹)<input name="budget" type="number" min="0" max="21474836.47" step="0.01"
+                  required defaultValue={profile ? profile.budgetPaise / 100 : 500} /></label>
               </div>
-            </fieldset>
+              <label>Maximum delivery time (minutes)
+                <input name="maxDeliveryMinutes" type="number" min="1" max={maxDeliveryWindow} step="1"
+                  required defaultValue={profile?.maxDeliveryMinutes ?? defaultDeliveryMinutes} />
+              </label>
+              <small>Search can use a shorter delivery time. To allow more time, change it here.</small>
+              <fieldset><legend>Allergens to avoid</legend>
+                <div className="account-tags">
+                  {Object.entries(allergenLabels).map(([tag, label]) =>
+                    <label key={tag} className="account-pill">
+                      <input className="sr-only" type="checkbox" name="allergens" value={tag}
+                        defaultChecked={profile?.allergens.some(t => t === tag)} />
+                      <span>{label}</span>
+                    </label>)}
+                </div>
+              </fieldset>
+            </section>
           </>}
           {message && <p role="alert">{message}</p>}
           <button className="submit" disabled={busy}>{busy ? "Please wait…" : mode === "profile" ? "Save profile" : titles[mode]}</button>
           {mode === "profile" ? <>
-            <button type="button" disabled={busy} onClick={() => setTokensOpen(true)}>Manage API tokens</button>
-            <button type="button" disabled={busy} onClick={() => send("logout", {})}>Sign out</button>
+            <div className="account-utility">
+              <button type="button" className="account-utility-link" disabled={busy}
+                onClick={() => setTokensOpen(true)}>Manage API tokens</button>
+              <small>Create a token for MCP clients and evaluation runs.</small>
+              <button type="button" className="account-utility-link is-quiet" disabled={busy}
+                onClick={() => send("logout", {})}>Sign out</button>
+            </div>
           </> :
             <button type="button" disabled={busy} onClick={() => {
               setMode(mode === "login" ? "signup" : "login");

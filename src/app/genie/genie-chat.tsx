@@ -308,7 +308,6 @@ function GenieSession({ ready }: { ready: boolean }) {
     <main className="genie-page wrap">
       <header className="genie-hero">
         <div>
-          <p className="eyebrow"><span /> GENIE CONCIERGE</p>
           <h1>Plan a meal with <span>Genie.</span></h1>
           <p className="genie-subtitle">
             Ask in your own words. Genie searches real dishes, respects your saved limits and explains every step
@@ -500,12 +499,30 @@ function SavedProfileSummary({ profile }: {
     maxDeliveryMinutes: number | null;
   };
 }) {
+  const limits = [
+    { key: "diet", label: "Diet", value: dietLabels[profile.diet as keyof typeof dietLabels] ?? profile.diet },
+    { key: "budget", label: "Budget", value: "Up to " + money(profile.budgetPaise) },
+    { key: "eta", label: "Delivery", value: (profile.maxDeliveryMinutes ?? "Default") + (profile.maxDeliveryMinutes ? " min max" : " limit") },
+    {
+      key: "allergens",
+      label: "Excluded",
+      value: profile.allergens.length
+        ? profile.allergens.map(tag => allergenLabels[tag as keyof typeof allergenLabels] ?? tag).join(", ")
+        : "No allergen tags"
+    }
+  ];
   return (
-    <p className="genie-saved" role="note">
-      <strong>Saved profile:</strong> {profile.city} · {dietLabels[profile.diet as keyof typeof dietLabels] ?? profile.diet} ·
-      {" "}Up to {money(profile.budgetPaise)} · {profile.maxDeliveryMinutes ?? "default"} min max ·
-      {" "}{profile.allergens.length ? "Excludes " + profile.allergens.map(tag => allergenLabels[tag as keyof typeof allergenLabels] ?? tag).join(", ") : "No excluded allergen tags"}
-    </p>
+    <section className="genie-saved" role="note" aria-label="Saved food profile">
+      <p className="genie-saved-head">Applied to every search <span>{profile.city}</span></p>
+      <ul className="genie-saved-chips">
+        {limits.map(item => (
+          <li key={item.key}>
+            <span className="genie-saved-label">{item.label}</span>
+            <span className="genie-saved-value">{item.value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -543,7 +560,11 @@ function TurnView({
 
         {text && <p className="genie-reply">{text}</p>}
         {!text && turn.status === "streaming" && (
-          <p className="genie-working" role="status">Genie is working on your request…</p>
+          <div className="genie-working" role="status">
+            <span className="sr-only">Genie is working on your request…</span>
+            <span className="genie-skeleton" aria-hidden="true"><span /><span /><span /></span>
+            <span className="genie-working-label" aria-hidden="true">Working on your request</span>
+          </div>
         )}
         {turn.clarification && turn.clarification !== turn.finalReply && (
           <p className="genie-clarification">{safeText(turn.clarification)}</p>
@@ -589,6 +610,25 @@ function TurnView({
   );
 }
 
+const toolStatusWord = { pending: "Running", completed: "Completed", failed: "Failed" };
+
+/** Compact, honest header badge: the filters Genie actually sent, else the tool's own summary. */
+function stepBadge(tool: ToolActivity) {
+  const value = (key: string) => tool.args.find(arg => arg.key === key)?.value;
+  const parts: string[] = [];
+  const city = value("city");
+  const budget = value("budgetRupees");
+  const minutes = value("maxMinutes");
+  if (city) parts.push(city);
+  if (budget) {
+    const mode = value("budgetMode");
+    parts.push((mode === "under" ? "under ₹" : mode === "upTo" ? "up to ₹" : "₹") + budget);
+  }
+  if (minutes) parts.push("≤" + minutes + " min");
+  if (parts.length === 0 && tool.summary) parts.push(tool.summary);
+  return parts.slice(0, 3).join(" • ");
+}
+
 function ToolActivityList({ tools }: { tools: ToolActivity[] }) {
   return (
     <section className="genie-tools" aria-label="Genie tool activity">
@@ -596,25 +636,31 @@ function ToolActivityList({ tools }: { tools: ToolActivity[] }) {
       <ul>
         {tools.map(tool => (
           <li key={tool.key} className={"genie-tool " + tool.status} data-status={tool.status}>
-            <div className="genie-tool-head">
-              <span className="genie-tool-state" aria-hidden="true">
-                {tool.status === "pending" ? "…" : tool.status === "completed" ? "✓" : "!"}
-              </span>
-              <strong>{toolTitle(tool.tool)}</strong>
-              <span className="genie-tool-status">
-                {tool.status === "pending" ? "Checking" : tool.status === "completed" ? "Completed" : "Failed"}
-              </span>
-            </div>
-            {tool.callId && <small>Call ID: <code>{safeText(tool.callId)}</code></small>}
-            {tool.args.length > 0 && (
-              <dl className="genie-tool-args">
-                {tool.args.map(arg => (
-                  <div key={arg.key}><dt>{arg.key}</dt><dd>{safeText(arg.value)}</dd></div>
-                ))}
-              </dl>
-            )}
-            {tool.summary && <p className="genie-tool-summary">{safeText(tool.summary)}</p>}
-            {tool.code && <small className="genie-tool-code">Error code: {safeText(tool.code)}</small>}
+            <details className="genie-step">
+              <summary className="genie-step-head">
+                <span className="genie-step-state" aria-hidden="true">
+                  {tool.status === "pending"
+                    ? <span className="genie-spinner" />
+                    : tool.status === "completed" ? <Icon name="check" size={13} /> : "!"}
+                </span>
+                <span className="genie-step-title">{toolTitle(tool.tool)}</span>
+                <span className="genie-step-badge">{safeText(stepBadge(tool))}</span>
+                <span className="genie-step-chevron" aria-hidden="true"><Icon name="down" size={14} /></span>
+                <span className="sr-only">{toolStatusWord[tool.status]}</span>
+              </summary>
+              <div className="genie-step-body">
+                {tool.summary && <p className="genie-tool-summary">{safeText(tool.summary)}</p>}
+                {tool.args.length > 0 && (
+                  <dl className="genie-tool-args">
+                    {tool.args.map(arg => (
+                      <div key={arg.key}><dt>{arg.key}</dt><dd>{safeText(arg.value)}</dd></div>
+                    ))}
+                  </dl>
+                )}
+                {tool.callId && <small className="genie-tool-code">Call ID: <code>{safeText(tool.callId)}</code></small>}
+                {tool.code && <small className="genie-tool-code">Error code: {safeText(tool.code)}</small>}
+              </div>
+            </details>
           </li>
         ))}
       </ul>
@@ -629,21 +675,35 @@ function RecommendationList({ tool }: { tool: ToolActivity }) {
       <ul>
         {tool.recommendations.map((dish, index) => (
           <li key={dish.dishId + "-" + index} className="genie-dish">
-            <div className="photo" aria-hidden="true"><Icon name="bowl" size={34} /></div>
+            <span className={"diet " + dish.kind} role="img"
+              aria-label={kindLabel(dish.kind)} title={kindLabel(dish.kind)} />
             <div className="genie-dish-body">
-              <div className="genie-dish-heading">
-                <span className={"diet " + dish.kind} role="img"
-                  aria-label={dish.kind === "veg" ? "Vegetarian" : dish.kind === "egg" ? "Contains egg" : "Non-vegetarian"} />
-                <strong>{safeText(dish.name)}</strong>
-              </div>
-              <p>{safeText(dish.restaurantName)} · {safeText(dish.city)} · {safeText(dish.cuisine)} · {dish.rating.toFixed(1)}★</p>
-              <p className="genie-dish-meta">
-                {rupees(dish.priceRupees)} per item
-                {dish.quantity > 1 && <> × {dish.quantity}{dish.totalRupees ? " = " + rupees(dish.totalRupees) : ""}</>}
-                {" "}· {dish.etaMinutes} min est.
+              <p className="genie-dish-name">{safeText(dish.name)}</p>
+              <p className="genie-dish-line">
+                {safeText(dish.restaurantName)} · {safeText(dish.city)} · {safeText(dish.cuisine)} · {dish.rating.toFixed(1)}★
               </p>
-              <p>{kindLabel(dish.kind)}{dish.jainFriendly ? " · Jain-friendly" : ""} · Spice {dish.spiceLevel}/5</p>
-              <p>Declared allergens: {allergenText(dish.declaredAllergens)}</p>
+              <ul className="genie-dish-tags">
+                <li>{kindLabel(dish.kind)}</li>
+                {dish.jainFriendly && <li>Jain-friendly</li>}
+                <li className={dish.declaredAllergens.length > 0 ? "is-declared" : undefined}>
+                  {dish.declaredAllergens.length > 0
+                    ? "Declared: " + allergenText(dish.declaredAllergens)
+                    : "No declared allergens"}
+                </li>
+              </ul>
+            </div>
+            <div className="genie-dish-facts">
+              <strong>{rupees(dish.priceRupees)}</strong>
+              <span className="genie-dish-unit">{dish.quantity > 1 ? "each" : "per item"}</span>
+              {dish.quantity > 1 && (
+                <span className="genie-dish-qty">× {dish.quantity}{dish.totalRupees ? " = " + rupees(dish.totalRupees) : ""}</span>
+              )}
+              <span className="genie-dish-eta"><Icon name="clock" size={12} />{dish.etaMinutes} min</span>
+              <span className="spice-meter" role="img" aria-label={"Spice " + dish.spiceLevel + " of 5"}>
+                {[1, 2, 3, 4, 5].map(level => (
+                  <span key={level} className={level <= dish.spiceLevel ? "on" : undefined} />
+                ))}
+              </span>
             </div>
           </li>
         ))}
@@ -881,7 +941,8 @@ function Timeline({ timeline, current }: {
   return (
     <ol className="order-steps genie-timeline" aria-label="Delivery progress">
       {timeline.map(step => (
-        <li key={step.status} data-reached={!!step.at} aria-current={step.status === current ? "step" : undefined}>
+        <li key={step.status} data-reached={!!step.at} data-status={step.status}
+          aria-current={step.status === current ? "step" : undefined}>
           <span>{statusLabel(step.status)}</span>
           {step.at && <time dateTime={step.at}>{formatIstDateTime(step.at)}</time>}
         </li>

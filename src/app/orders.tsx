@@ -135,12 +135,12 @@ function OrderResults({ viewKey, path, select, next }: ResultsProps) {
       : <>
         {!data.orders.length && <div className="cart-empty"><Icon name="orders" size={32} />
           <h3>No orders yet</h3><p>Your first order will appear here after checkout.</p></div>}
-        {data.orders.map(order => <button key={order.id} className="order-card" onClick={() => select(order.id)}>
+        {data.orders.map(order => <button key={order.id} className="order-card" data-status={order.status} onClick={() => select(order.id)}>
           <span className="cart-row"><strong>{order.restaurant}</strong><b>{money(order.totalPaise)}</b></span>
           <span>{order.items.map(item => item.quantity + " × " + item.dishName).join(", ")}</span>
           <span className="order-ref">#{order.id.slice(0, 8)} · View details →</span>
           <span className="cart-row"><span>{date.format(Date.parse(order.placedAt))} · {time.format(Date.parse(order.placedAt))}</span>
-            <strong>{labels[order.status]}</strong></span>
+            <strong className="order-status">{labels[order.status]}</strong></span>
         </button>)}
         {data.next && <button className="cart-add" onClick={() => next(data.next!)}>Older orders</button>}
       </>)}
@@ -157,7 +157,7 @@ function Detail({ order, cancel, sending, disabled }: {
     return (day === placed ? "" : day + " · ") + time.format(Date.parse(at));
   };
   return <>
-    <section className="order-summary" aria-live="polite">
+    <section className="order-summary" aria-live="polite" data-status={order.status}>
       <p>{order.restaurant} · {order.deliveryCity}</p>
       <h3>{labels[order.status]}</h3>
       {order.estimatedDeliveryAt && <p>Expected by {stamp(order.estimatedDeliveryAt)}</p>}
@@ -165,18 +165,19 @@ function Detail({ order, cancel, sending, disabled }: {
     </section>
     <small>{placed} · Order #{order.id.slice(0, 8)}</small>
     <ol className="order-steps" aria-label="Delivery progress">
-      {order.timeline.map(step => <li key={step.status} data-reached={!!step.at}
+      {order.timeline.map(step => <li key={step.status} data-reached={!!step.at} data-status={step.status}
         aria-current={step.status === order.status ? "step" : undefined}>
         <span>{labels[step.status]}</span>
         {step.at && <time dateTime={step.at}>{stamp(step.at)}</time>}
       </li>)}
     </ol>
     {order.canCancel && !disabled && !ask && <small>You can cancel until preparation starts.</small>}
-    {order.canCancel && !disabled && (ask ? <div className="checkout-extra">
-      <strong>Cancel this order?</strong><p>This can’t be undone.</p>
-      <div className="cart-row">
-        <button className="cart-link" disabled={sending} onClick={() => setAsk(false)}>Keep order</button>
-        <button className="cart-link" disabled={sending} onClick={cancel}>
+    {order.canCancel && !disabled && (ask ? <div className="order-cancel">
+      <strong>Cancel this order?</strong>
+      <p>This can’t be undone.</p>
+      <div className="order-cancel-actions">
+        <button className="order-keep" disabled={sending} onClick={() => setAsk(false)}>Keep order</button>
+        <button className="order-confirm" disabled={sending} onClick={cancel}>
           {sending ? "Cancelling…" : "Confirm cancellation"}</button>
       </div></div> : <button className="cart-link" onClick={() => setAsk(true)}>Cancel order</button>)}
     {!order.canCancel && !terminal(order.status) && <small>Cancellation closed when preparation started.</small>}

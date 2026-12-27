@@ -181,6 +181,8 @@ The accounts are created only when the [demo seed](scripts/seed-demo.ts) is expl
 
 On 26 December 2026, **358/358 application tests** and **27/27 official-data checks** passed. The full `npm run typecheck` (route generation and TypeScript), lint, and production build also passed. These 385 automated checks cover commerce, ownership, MCP, Genie, evaluation logic, and catalogue integrity. Live model performance is measured separately.
 
+On 27 December 2026 the interface restyling described in the [AI log](docs/AI_LOG.md) was re-checked on the completed tree: `npm run typecheck`, `npm run lint`, `npm run build`, and `npm test` all passed. The suite total is unchanged at 358. The styling work altered no test-covered behavior, and the one type and React lint error it introduced in the checkout preview countdown was fixed before this run.
+
 The [provisional evaluation report](docs/EVALUATION.md) lists the outcomes for the fixed primary set (IDs 1–25 of 40 supplied intents) and a separate recovery of two blocked cases. The primary denominator stays at 25.
 
 | Run | Attempted | Passed | Failed | Blocked | Success |
@@ -212,3 +214,5 @@ See the [primary results](docs/EVALUATION.md#8-complete-25-intent-results-table)
 - [Provisional evaluation report](docs/EVALUATION.md)
 
 Codex, Freebuff, and Antigravity assisted with planning, implementation, tests, debugging, and documentation. v0 generated the initial discovery redesign. Saksham reviewed the work and controlled deployment and transaction approvals. The [AI log](docs/AI_LOG.md) distinguishes development assistance from Genie's runtime OpenRouter calls and records which checks were automated or performed by the owner.
+
+The interface was then restyled in five visual-only phases on 26–27 December 2026: design tokens and typography, the hero and discovery surfaces, Genie chat, the cart, checkout, and orders drawers, and finally the account dialog with a contrast and narrow-screen pass. The colour tokens were kept, and no API route, MCP tool, guardrail, confirmation-ID rule, expiry timer, or component handler changed. Each phase, its display-only additions, and the checks that followed are recorded in the [styling review entries](docs/AI_LOG.md#26-december-2026--styling-review--phases-15) of that log.
