@@ -1587,3 +1587,26 @@ Guest sign-in and registration, a failed login followed by retry, dismissal, dir
 **Review status.** Saksham’s review of the implementation is pending. Real credentials, hosted workflows, live model calls, orders, other browser engines and assistive technology were not tested in this phase. No server contract, database, evaluation, deployment or historical evidence changes. No staging, commit, push or deployment.
 
 Suggested commit message — `feat(ui): introduce Twiggy Genie design system and AI-first landing hero`
+
+## UI-1B — Catalogue discovery and supporting landing sections
+
+Saksham reported UI-1A reviewed and authorized UI-1B. Codex verified a clean `redesign/ui-v2` at `b3b3a56` before editing. Baseline checks passed for 363 application tests, 27 data tests, lint, typecheck, production build and diff whitespace.
+
+### Changes by file
+
+- `src/app/catalogue-view.ts` defines cuisine choices, applied limit labels, rupee display and illustration matching.
+- `src/app/food-categories.tsx` draws eight original icons and exposes keyboard-operable cuisine toggles.
+- `src/app/dish-search.tsx` keeps submitted restrictions when changing cuisines or retrying, and provides the sidebar, mobile dialog, chips and result states.
+- `src/app/dish-cards.tsx` shows returned dish details, matching photos or neutral artwork, and the existing cart action.
+- `src/app/discovery.css` styles responsive discovery and supporting sections. `src/app/globals.css` removes superseded presentation rules.
+- `src/app/home-hero.tsx` relabels the safeguards so `src/app/page.tsx` can host the existing navigation anchor on the four ordering steps. The page also assembles the new sections and footer.
+- `src/app/mcp-section.tsx` lists eight tools, profile instructions and the public endpoint. `src/app/symbols.tsx` adds the copy icon.
+- `test/catalogue-view.test.ts` covers cuisine toggling, restrictions, price formatting and photo selection. `README.md` and `docs/AI_LOG.md` record AI assistance and verification.
+
+### Automated verification
+
+Codex ran `npm test` (367 passed), `npm run test:data` (27 passed), `npm run lint`, `npm run typecheck`, `npm run build` and `git diff --check` successfully. Local Chromium checks at 1440, 1024, 768 and 390 px covered image loading, horizontal overflow, keyboard selection, apply/reset, empty results, guest sign-in entry and endpoint copy. Mobile checks included Escape and focus return. Desktop checks included sorting, pagination and a simulated 503 retry. At 390 and 1440 px, simulated signed-in carts covered locked exclusions, pending buttons, conflict rejection and successful add with submitted limits. Sampled text contrast ratios ranged from 6.28 to 15.82 against their backgrounds.
+
+Browser checks used the local catalogue handler with intercepted API calls. No real credentials, hosted services, model calls or orders were exercised. No changes to backend contracts, cart policy, approval logic, database, configuration or mascot. Per-dish Jain status, rating, cuisine and allergens are absent from search results and omitted from cards. Further photography needs licensed or original 3:2 assets mapped to dishes. Other browsers and assistive technology remain unverified. Saksham’s UI-1B review is pending. No staging, commit, push or deployment.
+
+Suggested commit message — `feat(ui): redesign catalogue discovery and supporting landing sections`

@@ -33,7 +33,7 @@ export function HomeHero() {
             loading="eager" fetchPriority="high" />
         </div>
       </section>
-      <section id="how-it-works" aria-label="How Twiggy Genie works">
+      <section aria-label="Ordering safeguards">
         <ul className={styles.assurances}>
           {assurances.map(item => (
             <li key={item.title}>

@@ -280,4 +280,6 @@ Implemented: Sections 2, 4, 6. Verified: offline checks, hosted walkthrough, fix
 
 Codex, Freebuff, Antigravity and v0 assisted with implementation, tests and docs; Saksham Ganesh Joshi reviewed the work and controlled commits, deployment and simulated approvals. See [docs/AI_LOG.md](docs/AI_LOG.md).
 
-On the local `redesign/ui-v2` branch, Codex implemented the UI-1A navigation and homepage using Saksham’s existing mascot. Ask Genie carries a draft through sign-in for review in the composer. Only an explicit send starts chat. Local checks passed for 363 application tests and 27 data tests. The submitted revision’s results above remain historical. Owner review and deployment of UI-1A are pending.
+On the local `redesign/ui-v2` branch, Codex implemented the UI-1A navigation and homepage using Saksham’s existing mascot. Ask Genie carries a draft through sign-in for review in the composer. Only an explicit send starts chat. Local checks passed for 363 application tests and 27 data tests. The submitted revision’s results above remain historical. Saksham reviewed UI-1A at `b3b3a56`.
+
+Codex implemented UI-1B catalogue discovery, responsive filters, dish cards, ordering steps, MCP guidance and footer. Local checks passed for 367 application tests and 27 data tests. Browser checks used local catalogue data and simulated sessions and carts. UI-1B awaits owner review and has not been deployed.

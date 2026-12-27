@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SearchLimits } from "./cart";
+import { FoodCategories } from "./food-categories";
+import { chooseCuisine, cuisines, filterLabels } from "./catalogue-view";
 import { DishCards, type Match } from "./dish-cards";
 import { batchSize, dishResults } from "./dish-results";
 import { Icon } from "./symbols";
@@ -12,8 +14,7 @@ import {
   type City, type Preferences
 } from "../commerce/preferences";
 
-async function search(form: HTMLFormElement, signal: AbortSignal, viewKey?: string, profile?: Preferences) {
-  const fields = new FormData(form);
+async function search(fields: FormData, signal: AbortSignal, viewKey?: string, profile?: Preferences) {
   const response = await fetch("/api/search", {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", ...(viewKey && { "X-Twiggy-View": viewKey }) },
@@ -58,6 +59,10 @@ function SearchForm() {
   const profile = user?.profile;
   const deliveryLimit = profile?.maxDeliveryMinutes ?? (city === "Bengaluru" ? 30 : defaultDeliveryMinutes);
   const form = useRef<HTMLFormElement>(null);
+  const sidebar = useRef<HTMLDialogElement>(null);
+  const submitted = useRef<FormData | null>(null);
+  const [applied, setApplied] = useState<FormData>();
+  const selected = String(applied?.get("cuisine") ?? "");
   const active = useRef<AbortController | null>(null);
   const [state, setState] = useState<{ results?: Match[]; filters?: SearchLimits; error?: string }>({});
   const [sort, setSort] = useState("eta");
@@ -75,12 +80,36 @@ function SearchForm() {
     deliveryLimit + " min"
   ].join(" • ");
 
-  const runSearch = useCallback(() => {
+  useEffect(() => {
+    const panel = sidebar.current!;
+    const mobile = matchMedia("(max-width: 900px)");
+    function resize() {
+      if (panel.open) panel.close();
+      // The same form is an inline sidebar on desktop and a native modal on mobile.
+      if (!mobile.matches) panel.setAttribute("open", "");
+    }
+    resize();
+    mobile.addEventListener("change", resize);
+    return () => mobile.removeEventListener("change", resize);
+  }, []);
+
+  function closeSheet() {
+    if (sidebar.current?.matches(":modal")) sidebar.current.close();
+  }
+
+  function editFilters() {
+    if (!sidebar.current?.open) sidebar.current?.showModal();
+    else form.current?.querySelector<HTMLInputElement>('[name="dishName"]')?.focus();
+  }
+
+  const runSearch = useCallback((fields: FormData) => {
+    submitted.current = fields;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    search(form.current!, controller.signal, user?.viewKey, profile).then(result => {
+    search(fields, controller.signal, user?.viewKey, profile).then(result => {
       if (controller.signal.aborted) return;
+      setApplied(fields);
       if (result === null) expire();
       else setState(result);
     }).catch(() => {
@@ -89,14 +118,26 @@ function SearchForm() {
   }, [user?.viewKey, profile, expire]);
 
   useEffect(() => {
-    runSearch();
+    runSearch(new FormData(form.current!));
     return () => active.current?.abort();
   }, [runSearch]);
 
-  function submit() {
+  function submit(fields = new FormData(form.current!)) {
+    closeSheet();
+    setApplied(fields);
     setLimit(batchSize);
     setState({});
-    runSearch();
+    runSearch(fields);
+  }
+
+  function category(cuisine: typeof cuisines[number] | "") {
+    // Only change cuisine. Unsaved edits must not replace the last submitted limits.
+    const snapshot = new FormData();
+    submitted.current?.forEach((value, name) => snapshot.append(name, value));
+    if (!submitted.current) return;
+    chooseCuisine(snapshot, cuisine);
+    form.current!.querySelector<HTMLSelectElement>('[name="cuisine"]')!.value = String(snapshot.get("cuisine"));
+    submit(snapshot);
   }
 
   function applyQuickFilter(kind: "vegetarian" | "peanut-free" | "quick" | "spicy") {
@@ -114,7 +155,7 @@ function SearchForm() {
       current.querySelector<HTMLInputElement>('input[name="maxMinutes"]')!.value = String(Math.min(30, deliveryLimit));
     }
     if (kind === "spicy") current.querySelector<HTMLInputElement>('input[name="minSpice"][value="4"]')!.checked = true;
-    submit();
+    current.requestSubmit();
   }
 
   function applyPreset(kind: "vegetarian" | "peanut-free" | "quick" | "spicy") {
@@ -123,13 +164,20 @@ function SearchForm() {
   }
 
   return (
+    <>
+    <FoodCategories selected={selected} choose={category} />
     <div className="workspace">
+      <dialog className="filter-shell" ref={sidebar} aria-labelledby="filters-title">
       <form className="filters panel" ref={form} onSubmit={event => { event.preventDefault(); submit(); }}
         onChange={() => setPreset(undefined)}>
         <div className="filters-body">
-          <div className="filter-title"><span className="filter-icon"><Icon name="sliders" size={18} /></span><h2>Fine-tune your search</h2></div>
+          <div className="filter-title">
+            <Icon name="sliders" size={20} /><h3 id="filters-title">Filters</h3>
+            <button type="button" className="sheet-close" aria-label="Close filters" onClick={closeSheet}>×</button>
+          </div>
 
-          <div className="quick-filters" aria-label="Quick search presets">
+          <details className="quick-filters"><summary>Quick picks</summary>
+          <div aria-label="Quick search presets">
             <div className="quick-filter-list">
               <button type="button" className="quick-chip"
                 aria-pressed={preset === "vegetarian"} onClick={() => applyPreset("vegetarian")}>Vegetarian under ₹300</button>
@@ -141,6 +189,7 @@ function SearchForm() {
                 aria-pressed={preset === "spicy"} onClick={() => applyPreset("spicy")}>Extra spicy</button>
             </div>
           </div>
+          </details>
 
           {profile ? <>
             <input name="city" type="hidden" value={city} />
@@ -158,10 +207,11 @@ function SearchForm() {
             <input name="dishName" type="search" placeholder="Search for a dish" aria-label="Dish name" />
           </label>
 
+          <details open><summary>Cuisine &amp; rating</summary>
           <div className="field-row">
             <label>Cuisine<span className="control"><select name="cuisine">
               <option value="">Any</option>
-              {["Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"]
+              {cuisines
                 .map(c => <option key={c}>{c}</option>)}
             </select><Icon name="down" /></span></label>
             <label>Min. rating<span className="control"><select name="minRating">
@@ -170,6 +220,8 @@ function SearchForm() {
             </select><Icon name="down" /></span></label>
           </div>
 
+          </details>
+          <details open><summary>Diet &amp; delivery</summary>
           <div className="field-row">
             <label>Dietary preference
               <span className="control">
@@ -204,6 +256,8 @@ function SearchForm() {
             </div>
           </div>
 
+          </details>
+          <details open><summary>Spice &amp; allergens</summary>
           <fieldset>
             <legend>Minimum spice level</legend>
             <div className="spice">
@@ -230,11 +284,12 @@ function SearchForm() {
               ))}
             </div>
           </fieldset>
+          </details>
         </div>
 
         <div className="filter-actions">
           <button className="submit" disabled={loading}>
-            <Icon name="search" size={18} />{loading ? "Searching…" : "Search dishes"}
+            <Icon name="search" size={18} />{loading ? "Searching…" : "Apply filters"}
           </button>
           <button type="button" className="reset" onClick={() => {
             setPreset(undefined);
@@ -245,13 +300,17 @@ function SearchForm() {
           }}>Reset</button>
         </div>
       </form>
+      </dialog>
 
       <section aria-busy={loading} aria-label="Search results">
         <div className="results-header">
           <div>
-            <h2>Matching dishes</h2>
+            <h3>{selected || "Matching dishes"}</h3>
             <p className="match-count" role="status">{results?.summary}</p>
           </div>
+          <button type="button" className="sheet-open" onClick={editFilters} aria-haspopup="dialog">
+            <Icon name="sliders" /> Filters
+          </button>
           <label className="sort">
             <Icon name="sort" size={16} />
             <select aria-label="Sort dishes" value={sort} onChange={event => {
@@ -264,10 +323,28 @@ function SearchForm() {
             <Icon name="down" size={14} />
           </label>
         </div>
-        {loading && <p className="notice panel" role="status">Searching the catalogue…</p>}
-        {state.error && <p className="notice panel" role="alert">{state.error}</p>}
+        {applied && (
+          <ul className="applied" aria-label="Applied filters">
+            {filterLabels(applied, profile).map((label, i) => <li key={i}>{label}</li>)}
+          </ul>
+        )}
+        {loading && <div role="status" className="cards skeletons">
+          <span className="sr-only">Searching the catalogue…</span>
+          {[1, 2, 3].map(id => <div className="panel" key={id} aria-hidden="true" />)}
+        </div>}
+        {state.error && <div className="notice panel" role="alert">
+          <h4>Search unavailable</h4><p>{state.error}</p>
+          <button className="button-secondary" onClick={() => submit(submitted.current ?? undefined)}>Try again</button>
+          <button className="button-secondary" onClick={editFilters}>Edit filters</button>
+        </div>}
         {state.results?.length === 0 && (
-          <p className="notice panel" role="status">No matching dishes. Try a higher budget or a longer delivery time.</p>
+          <div className="notice panel" role="status">
+            <Icon name="bowl" size={38} />
+            <h4>No matching dishes</h4>
+            <p>{selected ? "Try another cuisine with the same limits." : "Check your search and filters for " + city + "."}</p>
+            {selected && <button className="button-secondary" onClick={() => category("")}>Clear cuisine</button>}
+            <button className="button-secondary" onClick={editFilters}>Edit filters</button>
+          </div>
         )}
         {results && results.rows.length > 0 && (
           <>
@@ -282,5 +359,6 @@ function SearchForm() {
         )}
       </section>
     </div>
+    </>
   );
 }

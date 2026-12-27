@@ -39,7 +39,6 @@
   --header-height: 80px;
   --page-width: 1240px;
   --gutter: clamp(24px, 5vw, 80px);
-  --media-height: 150px;
   --space-2: 8px;
   --space-4: 16px;
   --space-6: 24px;
@@ -480,91 +479,9 @@ input { accent-color: var(--color-genie); }
 .dish-card { display: flex; overflow: hidden; flex-direction: column; transition: transform 160ms ease, box-shadow 160ms ease; }
 .dish-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-raised); }
 
-/* Card media: one fixed height for every card, so prices and actions share a baseline. */
-.card-media {
-  position: relative;
-  display: grid;
-  height: var(--media-height);
-  place-items: center;
-  overflow: hidden;
-  background: var(--color-surface-soft);
-  color: var(--color-accent-deep);
-}
-.card-media.has-photo::before {
-  position: absolute;
-  width: 100%;
-  aspect-ratio: 1.5;
-  background-image: url(/dishes.webp);
-  background-size: 202% auto;
-  content: "";
-}
-.card-media.no-photo::before {
-  position: absolute;
-  inset: 0;
-  background-image: repeating-linear-gradient(135deg, rgb(189 92 11 / 7%) 0 1px, transparent 1px 10px);
-  content: "";
-}
-.dosa::before { background-position: left top; }
-.paneer::before { background-position: right top; }
-.chole::before { background-position: left bottom; }
-.paneer-copper::before { background-position: right bottom; }
-
-.plate-monogram {
-  position: relative;
-  display: grid;
-  width: 56px;
-  height: 56px;
-  place-items: center;
-  border: 1px solid rgb(189 92 11 / 30%);
-  border-radius: 50%;
-  color: var(--color-accent-deep);
-  font-family: var(--heading-font);
-  font-size: 23px;
-  font-weight: 600;
-  letter-spacing: var(--tracking-heading);
-}
-.cuisine-tag {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  padding: 3px 8px;
-  color: var(--color-accent-deep);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-.card-media .diet {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  width: 16px;
-  height: 16px;
-  background: var(--color-surface);
-}
-.eta {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  padding: 4px 8px;
-  color: var(--color-foreground);
-  font-size: 10px;
-  font-weight: 600;
-  box-shadow: var(--shadow-card);
-}
-
 .details { display: flex; flex: 1; flex-direction: column; padding: 13px 14px 14px; }
 .dish-heading { display: flex; min-height: 40px; align-items: flex-start; gap: 7px; }
-.dish-heading h2 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: var(--tracking-heading); line-height: 1.3; }
+
 .diet { display: inline-grid; width: 14px; height: 14px; flex: none; place-items: center; border: 1.3px solid var(--color-danger); border-radius: 3px; color: var(--color-danger); }
 .diet::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
 .diet.veg { border-color: var(--color-success); color: var(--color-success); }
@@ -595,15 +512,6 @@ input { accent-color: var(--color-genie); }
 .notice { border-radius: var(--radius-card); padding: 40px 20px; color: var(--color-muted); font-size: 13px; line-height: 1.6; text-align: center; }
 [role="alert"] { color: var(--color-danger); }
 
-.site-footer { background: var(--color-foreground); color: var(--color-background); }
-.footer-inner { display: flex; min-height: 72px; align-items: center; justify-content: space-between; gap: 18px; }
-.footer-brand { font-family: var(--heading-font); font-size: 15px; font-weight: 600; letter-spacing: var(--tracking-heading); }
-.footer-brand span { color: var(--color-accent); }
-.footer-inner > span:last-child { color: rgb(253 248 241 / 75%); font-size: 11px; }
-
-@media (min-width: 1400px) {
-  :root { --media-height: 168px; }
-}
 @media (max-width: 980px) {
   .wrap { width: min(100% - 40px, 760px); }
   .workspace { grid-template-columns: minmax(248px, 292px) minmax(0, 1fr); gap: 18px; }
@@ -613,7 +521,6 @@ input { accent-color: var(--color-genie); }
   .details { padding: 12px; }
 }
 @media (max-width: 760px) {
-  :root { --media-height: 128px; }
   .wrap { width: min(100% - 36px, 560px); }
   .discovery-section { margin-top: 40px; padding-block: 40px 52px; }
   .section-heading { flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 18px; padding-bottom: 14px; }
@@ -629,7 +536,6 @@ input { accent-color: var(--color-genie); }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 460px) {
-  :root { --media-height: 160px; }
   .wrap { width: calc(100% - 28px); }
   .section-heading h2 { font-size: 26px; }
   .results-header h2 { font-size: 18px; }
@@ -639,9 +545,7 @@ input { accent-color: var(--color-genie); }
   .sort select { padding-left: 9px; }
   .cards { grid-template-columns: 1fr; gap: 14px; }
   .details { padding: 14px; }
-  .dish-heading h2 { font-size: 16px; }
-  .footer-inner { min-height: 68px; flex-wrap: wrap; justify-content: center; gap: 3px 12px; padding-block: 14px; text-align: center; }
-  .footer-inner > span:last-child { width: 100%; }
+
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
