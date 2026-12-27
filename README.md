@@ -1,130 +1,187 @@
 # Twiggy Genie
+### AI-Powered Food Commerce over MCP
 
-**[Live application](https://twiggy-genie-ebon.vercel.app/) · [Source repository](https://github.com/Saksham-Joshi856/twiggy-genie) · [Remote MCP endpoint](https://twiggy-genie-ebon.vercel.app/mcp)**
+**Discover. Validate. Approve. Order.**
 
-Twiggy Genie is an MCP-powered food commerce demo. People can browse a six-city menu in the web app or ask Genie to find food, add a dish to a shared cart, and prepare a simulated order. An assistant with a compatible remote MCP client can use the same eight commerce tools. The product is for customers whose diet, declared allergen, budget, and delivery-time limits must carry through discovery and checkout.
+Developer: **Saksham Ganesh Joshi** | Event: **India AI Open Challenge 2026** | Track: **AI Engineer — Build**
 
-A language model can interpret a request, but its prose cannot establish current prices, availability, or checkout safety. Shared commerce services enforce those rules against saved preferences and current catalogue data. A mistaken suggestion should not become an order: a preview shows the actual cart, total, ETA, and address before a separate human approval action can place it. Ordering and delivery are simulated; there is no payment or restaurant dispatch.
+[Live application](https://twiggy-genie-ebon.vercel.app/) · [Genie assistant](https://twiggy-genie-ebon.vercel.app/genie) · [Remote MCP endpoint](https://twiggy-genie-ebon.vercel.app/mcp) · [Architecture](ARCHITECTURE.md)
 
-## What is implemented
+![Offline checks 385/385 passed](https://img.shields.io/badge/offline%20checks-385%2F385%20passed-32865a)
+![MCP 8 tools](https://img.shields.io/badge/MCP-8%20tools-e87916)
 
-| Area | Implemented behavior | Implementation evidence |
+## 1. Executive Summary
+
+Twiggy Genie is an MCP-powered conversational food commerce platform. Customers describe what they want in natural language, while compatible external AI clients can call the same commerce tools through a remote MCP endpoint.
+
+A recommendation alone does not guarantee price, dietary compatibility, delivery limits or authorized purchase. Twiggy Genie links natural-language reasoning to shared deterministic commerce services through MCP.
+
+Users can discover food, apply restrictions, compare budgets, manage a cart, preview, authorize and track a simulated delivery.
+
+**AI interprets. Code validates. Humans authorize.**
+
+## 2. High-Impact Features
+
+### Natural-Language Food Discovery
+Users combine dish, spice, diet, allergen, budget and ETA limits in one request, e.g. "spicy vegetarian under Rs. 300, no peanuts, within 25 minutes."
+
+### Remote MCP Commerce Interface
+Eight authenticated MCP tools expose search, menu, cart, preview, order, tracking and cancellation over Streamable HTTP.
+
+### Deterministic Dietary and Budget Enforcement
+Shared services enforce food conflicts, paise budgets and delivery limits; model text cannot widen them.
+
+### Persistent Conversational Constraints
+Temporary chat constraints and saved preferences carry into follow-up turns; cart limits survive reloads.
+
+### Human-Controlled Checkout
+Frozen previews and explicit hosted approval gate orders; totals above Rs. 2,000 need a second approval.
+
+### Transaction Integrity
+Cart versions, owner-scoped queries, single-use previews and idempotency keys stop stale edits and duplicates.
+
+### Observable AI Execution
+Visible MCP events stream during chat; validated replies replace unusable model text.
+
+### Simulated Delivery Lifecycle
+Simulated orders move from placed to delivered; cancellation closes when preparation starts.
+
+## 3. Business Value and Differentiation
+
+| Capability | Conventional approach | Twiggy Genie | Potential business value |
+| --- | --- | --- | --- |
+| Food discovery | Manual filters | One request across saved and temporary constraints | Less manual search |
+| Dietary personalization | Profile tags per screen | Shared rules across search, cart, checkout | Consistent constraints |
+| AI assistant interoperability | Platform-specific UI/APIs | Eight typed tools on one authenticated MCP endpoint | Faster AI integration |
+| Transaction validation | Channel trusts submitted data | Server rechecks catalogue, cart, profile and preview | Fewer stale orders |
+| Human authorization | Approval inside checkout | Preview approval separate from model access; second approval above Rs. 2,000 | Clearer transaction control |
+| Duplicate-order prevention | Retry behavior varies | Idempotent placement, consumed previews, cart versions | Safer retries |
+| Execution transparency | Final answer or hidden tools | Visible MCP events and validated, redacted replies | Easier troubleshooting |
+
+Potential benefits, not measured results.
+
+## 4. Commerce Trust Rules and Invariants
+
+| Trust rule | Enforcement | Protection |
 | --- | --- | --- |
-| Accounts | Registration, sign-in, saved address, city, diet, declared allergen exclusions, default budget, delivery limit, and personal API tokens | [Account tests](test/account.test.ts), [profile route](src/app/api/profile/route.ts) |
-| Discovery | Restaurant and menu search by cuisine, dish, rating, diet, spice, price, and total ETA; closed restaurants and incompatible dishes are excluded | [Search service](src/commerce/restaurants.ts), [data checks](checks/) |
-| Commerce | Persistent owner-scoped cart, current quote, preview, explicit approval, separate second approval strictly above Rs. 2,000, idempotent placement, tracking, and cancellation eligibility checks | [Cart tests](test/cart.test.ts), [checkout tests](test/checkout.test.ts), [approval tests](test/approval.test.ts) |
-| MCP | Authenticated remote Streamable HTTP server with eight typed tools and per-user bearer credentials | [Tool definitions](src/mcp/tools.ts), [protocol tests](test/mcp-protocol.test.ts) |
-| Genie | OpenRouter native tool calling, streaming chat, visible MCP tool activity, multi-turn constraints, recommendation cards, shared cart, preview, and approval cards | [Chat handler](src/chat/handler.ts), [Genie page](src/app/genie/page.tsx), [streaming tests](test/streaming.test.ts) |
-| Evaluation | Offline application and catalogue checks plus a live intent runner with separate primary and recovery artifacts | [Evaluation runner](scripts/eval.ts), [evaluation report](docs/EVALUATION.md) |
+| Integer money | Parse rupees once; totals in paise | Exact totals and boundaries |
+| Dietary compatibility | `foodConflict` checks saved/narrowed diet everywhere | Incompatible items rejected |
+| Declared allergen exclusions | Reject prohibited declared tags and missing data | Declared-tag filtering only |
+| Budget enforcement | `quoteCart` enforces strict "under" and inclusive "up to" | Rs. 299.99 cap for "under Rs. 300" |
+| Delivery-time constraints | ETA includes prep and travel; saved/temporary limits apply | Over-limit carts rejected |
+| User ownership | Verified session/bearer identity; owner-scoped queries | No cross-user access |
+| Single-restaurant cart | `quoteCart` rejects mixed, closed or unavailable items | One open restaurant per cart |
+| Frozen order preview | 10-minute preview; checkout rechecks cart, profile and prices | Changed terms need fresh review |
+| Human approval | Allowlist excludes `place_order`/`cancel_order`; separate approval API calls them | Model cannot order alone |
+| High-value double approval | Separate second action strictly above Rs. 2,000 | Rs. 2,000.01 needs two approvals |
+| Idempotent placement | Stable key, consumed preview, unique constraints | Identical retries return one order |
+| Prompt-injection resistance | Catalogue prose as data; allowlisted tools; validated output | Injected text grants no access |
 
-The implementation references above show what the code supports. The hosted demonstration below verifies a narrower path. It did not demonstrate successful cancellation, high-value double approval, or approval replay.
+External MCP clients must collect real consent before setting `approved` or `confirmed`; the flag cannot prove a person clicked. Hosted Genie uses a separate browser approval boundary; declared tags cannot guarantee allergen-free food or injection immunity.
 
-## Hosted demonstration
+## 5. System Architecture
 
-On 26 December 2026, a dedicated test account on the [live site](https://twiggy-genie-ebon.vercel.app/) had a saved **Rs. 500** budget, vegetarian diet, and peanut exclusion. The user asked:
+```mermaid
+flowchart LR
+    U["User"] --> UI["Genie web interface"]
+    UI --> CHAT["Authenticated chat API"]
+    CHAT --> ORCH["LLM orchestration"]
+    ORCH -->|"bounded prompt and tool schemas"| LLM["OpenRouter LLM"]
+    LLM -->|"tool proposals and text"| ORCH
+    ORCH --> CLIENT["Remote MCP client"]
+    EXT["External MCP client"] -->|"Bearer token"| MCP["Remote MCP server /mcp"]
+    CLIENT -->|"short-lived owner token"| MCP
+    MCP --> SVC["Shared commerce services"]
+    SVC --> ORM["Prisma"]
+    ORM --> DB["Neon PostgreSQL"]
+    UI --> PREVIEW["Order preview"]
+    PREVIEW --> HUMAN["Explicit human approval"]
+    HUMAN --> APPROVAL["Authenticated approval API"]
+    APPROVAL -->|"place, cancel, track"| CLIENT
+```
+
+The LLM proposes tool calls but has no database credential or Prisma/Neon access. Its allowlist excludes `place_order` and `cancel_order`. After approval, a separate API verifies owner, origin, preview and stage, then calls MCP with server-held confirmations. Genie and external clients share the deterministic services.
+
+| Layer | Technology |
+| --- | --- |
+| Web | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Data | Neon PostgreSQL, Prisma 7 Neon adapter |
+| MCP and validation | MCP TypeScript SDK, Zod 4 |
+| AI | OpenRouter native tool calling and streaming |
+| Hosting | Vercel |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for diagrams, data model, security and deployment boundaries.
+
+## 6. Remote MCP Tools
+
+Endpoint: `https://twiggy-genie-ebon.vercel.app/mcp`. It uses **Streamable HTTP** with stateless JSON responses and **Bearer-token authentication**. Create a 30-day `pat_` token in **Profile → Manage API tokens**, or a one-hour `eval_` token via `POST /api/eval/token` with `diet`, `allergens`, `city` and `budget` fields (fresh user per request).
+
+Tools are identity-bound, Zod-validated and return coded errors; invalid credentials return HTTP 401. External clients need Streamable HTTP and a custom authorization header; OAuth is not supported. SDK smoke and MCP Inspector CLI exercised hosted tools; no third-party assistant connection is claimed.
+
+| Tool | Responsibility | Operation type |
+| --- | --- | --- |
+| `search_restaurants` | Find eligible restaurants and dishes | Read |
+| `get_menu` | Return an eligible menu | Read |
+| `add_to_cart` | Add eligible dish to cart | Write |
+| `view_cart` | Read owner cart and limits | Read |
+| `preview_order` | Return frozen preview | Write preview |
+| `place_order` | Place one idempotent order from approved preview | Write order |
+| `track_order` | Return owned order status and timeline | Read/status advance |
+| `cancel_order` | Cancel eligible order before preparation | Write status |
+
+Connection example (placeholder token):
+
+```bash
+export TWIGGY_TOKEN='pat_REPLACE_WITH_YOUR_TOKEN'
+curl -sS https://twiggy-genie-ebon.vercel.app/mcp \
+  -H "Authorization: Bearer $TWIGGY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"readme-example","version":"1.0.0"}}}'
+```
+
+After `initialize`, send `tools/list`. Keep tokens private.
+
+## 7. Golden Demo Scenario
+
+Hosted verification on 26 December 2026 used a dedicated account (Rs. 500 budget, vegetarian, peanut exclusion). The user asked:
 
 > Find spicy vegetarian food under Rs. 300 without peanuts, delivered within 25 minutes.
 
-Genie's real `search_restaurants` call returned **Mysore Masala Dosa (Regular)** (D2114) from **Sweet Corner 85** (R085): **Rs. 272**, **20-minute ETA**, **spice 4/5**, vegetarian, and **no declared peanut allergen**. “No declared” describes the catalogue tags; it is not a cross-contamination guarantee.
+**Verified recommendation:** Mysore Masala Dosa (Regular), Sweet Corner 85 — **Rs. 272**, **20-minute ETA**, **spice 4/5**, vegetarian, **no declared peanut allergen**.
 
-The observed sequence was **Search → Add → live cart → Preview → human approval → simulated order → Tracking**. After the add, strict “under Rs. 300” became an effective inclusive cart cap of **Rs. 299.99**, with **Rs. 27.99** remaining. The cart and its limits survived a page reload. The visible chat transcript and chat-level intent reset on reload. Preview showed the correct item, total, ETA, and one required approval; `GET /api/orders` showed **zero orders before approval**. One approval placed a simulated order; the order list then showed **exactly one order**, and the cart emptied. Tracking later showed `DELIVERED`. A later cancellation request returned `TOO_LATE_TO_CANCEL`, as preparation had started.
+1. User enters the request.
+2. Genie calls `search_restaurants`.
+3. Deterministic services filter current catalogue data.
+4. User requests the dish.
+5. Persistent cart updates.
+6. Preview shows item, total, ETA, one required approval.
+7. Order list shows **zero orders before approval**.
+8. User approves; **one simulated order** is created and cart empties.
+9. Tracking reaches `DELIVERED`.
 
-The [hosted verification results](docs/EVALUATION.md#17-hosted-end-to-end-verification) summarize the browser run. Successful cancellation and approval replay were not tested in that workflow.
+Strict "under Rs. 300" became a **Rs. 299.99** cap, leaving **Rs. 27.99**. The cart survived reload; visible chat reset. A later cancellation returned `TOO_LATE_TO_CANCEL` after preparation started. Hosted cancellation success, approval replay and high-value checkout were not exercised. No payment or real dispatch occurred.
 
-## Architecture
+## 8. Local Setup and Quick Start
 
-~~~mermaid
-flowchart LR
-    U["User / browser"] --> UI["Next.js Genie interface"]
-    UI --> CHAT["Authenticated chat API"]
-    CHAT --> LLM["OpenRouter LLM"]
-    CHAT --> CLIENT["MCP client"]
-    X["External MCP client with bearer token"] --> SERVER["Remote MCP server /mcp"]
-    CLIENT --> SERVER
-    SERVER --> TOOLS["Eight MCP tools"]
-    TOOLS --> SVC["Shared commerce services"]
-    SVC --> ORM["Prisma"]
-    ORM --> DB["Neon PostgreSQL"]
-    UI --> REVIEW["Order preview shown to user"]
-    REVIEW --> APPROVAL["Explicit human approval boundary"]
-    APPROVAL --> APPROVEAPI["Authenticated approval API"]
-    APPROVEAPI --> CLIENT
-~~~
+<a id="local-development"></a>
 
-Genie and external clients call the same MCP commerce tools. The model can search, read menus and carts, add to the cart, preview, and track; its general chat tool allowlist excludes `place_order` and `cancel_order`. The browser approval action goes through the authenticated approval API, which holds confirmation data server-side and calls MCP after checking the current cart and profile. Cancellation also needs an explicit approval action. The browser does not send prices, confirmation IDs, or MCP credentials. See [ARCHITECTURE.md](ARCHITECTURE.md) for the data model and trust boundaries.
+### Prerequisites
 
-## Remote MCP server
+- Node.js 24.7.0+ (24.x) and npm.
+- Development Neon branch with pooled/direct URLs.
+- Organizer v1 dataset at `data/raw/twiggy_genie_v1/` (not committed).
 
-Connect an MCP client that supports **Streamable HTTP** and a custom bearer header to `https://twiggy-genie-ebon.vercel.app/mcp`. Every request needs `Authorization: Bearer <token>`. A signed-in user can create a 30-day `pat_` personal token in **Profile → Manage API tokens**. For an isolated evaluator identity, `POST /api/eval/token` accepts a profile and returns a one-hour `eval_` token. Each valid evaluation-token request creates a new user. Browser session cookies are not MCP credentials; missing, expired, revoked, or wrong-kind tokens return HTTP 401. Keep tokens private.
+Never run these setup commands against production.
 
-The evaluation-token contract is:
+### Install and run
 
-~~~json
-{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}
-~~~
-
-Here is a local PowerShell connection check after starting the app. It creates one evaluation user in the configured development database and keeps the token in the current shell:
-
-~~~powershell
-$base = 'http://localhost:3000'
-$profile = '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
-$token = (Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $profile).token
-$headers = @{ Authorization = "Bearer $token"; Accept = 'application/json, text/event-stream' }
-Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"readme-check","version":"1.0.0"}}}'
-Invoke-WebRequest -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}' | Out-Null
-Invoke-RestMethod -Method Post -Uri "$base/mcp" -Headers $headers -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-~~~
-
-For a third-party client, set the server URL to the live `/mcp` endpoint and configure the same bearer header. Exact configuration syntax varies. The [SDK smoke script](scripts/mcp-smoke.ts) and MCP Inspector CLI have been used against the hosted endpoint; no direct connection from Claude, Cursor, or ChatGPT is claimed. A client must support a static authorization header; this server does not implement OAuth.
-
-| Tool | Operation and important inputs | Safety and approval |
-| --- | --- | --- |
-| `search_restaurants` | Read. Optional city, cuisine, dish name, rating, spice, diet, allergens, budget, mode (`under` or `upTo`), ETA, quantity, and paging | Saved profile limits can only be narrowed; results use current eligible dishes and declared allergen tags. |
-| `get_menu` | Read. `restaurantId`, optional limit and offset | Menu is scoped to the authenticated user's saved diet and exclusions; catalogue prose is data, not instructions. |
-| `add_to_cart` | Write. `dishId`, quantity, optional narrower budget, ETA, diet, and allergens | Quotes the proposed cart before mutation; rejects incompatible, unavailable, or over-limit items. No order is placed. |
-| `view_cart` | Read. No inputs | Returns only the authenticated owner's persisted cart and effective limits. |
-| `preview_order` | Write preview. Optional `cartVersion` | Rechecks the cart and produces an owner-bound, short-lived confirmation ID; creates no order. |
-| `place_order` | Write. `confirmationId`, `approved: true`, `idempotencyKey`, optional `secondApprovalId` | Requires approval of the actual preview, a valid unexpired confirmation, and current cart/profile rechecks. Strictly above Rs. 2,000, the first call returns `confirm_again`; a separate second approval is required. Reuse the same key on retries. Genie invokes this only through its approval API. |
-| `track_order` | Read. `orderId` | Returns only an owned order's simulated status and timeline. |
-| `cancel_order` | Write. `orderId` and `confirmed: true` | Requires explicit intent to cancel that order; permitted only before preparation starts. Genie invokes this only through its approval API. |
-
-The [MCP schemas](src/mcp/tools.ts) define exact accepted types and limits. External clients are responsible for collecting genuine human approval before setting `approved` or `confirmed`.
-
-## Technology
-
-| Layer | Used here |
-| --- | --- |
-| Web | Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4 |
-| Data | PostgreSQL on Neon, Prisma 7 with Neon adapter |
-| Tools and validation | Official Model Context Protocol TypeScript SDK, Zod 4 |
-| AI | OpenRouter API with native tool calls and streaming |
-| Hosting | Vercel |
-
-Versions and scripts come from [package.json](package.json). The app uses Node.js **24.7.0 or newer within 24.x**.
-
-## Local development
-
-Prerequisites: Node.js 24.7.0+ (24.x), npm, a **development** Neon PostgreSQL branch with both pooled and direct connection strings, and the organizer's v1 dataset for seeding and `test:data`. The dataset is not committed. Place extracted files at:
-
-~~~text
-data/raw/twiggy_genie_v1/
-  restaurants.json
-  dishes.json
-  intents.json
-~~~
-
-Clone, install, and prepare a local environment file:
-
-~~~powershell
+```bash
 git clone https://github.com/Saksham-Joshi856/twiggy-genie.git
-Set-Location twiggy-genie
+cd twiggy-genie
 npm ci
-Copy-Item .env.example .env
-~~~
-
-Fill `.env` with development-branch settings as described below. Before any database write, verify the actual branch in Neon and ensure `DATABASE_URL` and `DIRECT_URL` point to the **same development database**. Do not use the production branch for these commands. Then run:
-
-~~~powershell
+cp .env.example .env
+# Fill .env with development-branch values before continuing.
 npx prisma validate
 npx prisma migrate status
 npx prisma migrate deploy
@@ -133,86 +190,92 @@ npm run db:check
 npm run db:seed
 npm run db:verify
 npm run dev
-~~~
+```
 
-`npm ci` also generates Prisma Client through `postinstall`; the explicit generate command above is useful after migrations. The eight committed migrations are applied by `migrate deploy`; the seed is an explicit catalogue import and does not run during installation, build, or startup. `db:check` tests both connection roles; `db:verify` compares the stored catalogue with the local official files. Open `http://localhost:3000` and `http://localhost:3000/genie`. The homepage can load without a database, but search and account features need it. Genie additionally needs the LLM and MCP settings below.
-
-For a development check, run:
-
-~~~powershell
-npm test
-npm run test:data
-npm run lint
-npm run typecheck
-npm run build
-~~~
-
-`npm test` is offline and needs no raw dataset. `npm run test:data` needs the three official v1 files. `npm run eval` runs **live** LLM requests by default and can create evaluation users; review [Evaluation](#testing-and-evaluation) before using it. A dry run is available with `npm run eval -- --dry-run --fixed-25 --output-dir eval-runs/selection` and makes no network or LLM requests. Production migrations and seeding use a separate, explicit [release script](scripts/release-db.ts). Keep development commands on a development branch.
+`migrate deploy` applies eight migrations; seeding is explicit. `db:check` tests connections; `db:verify` compares stored and official catalogues. Open `localhost:3000` and `/genie`; data features need DB, OpenRouter and MCP settings. Production uses `npm run db:release`; builds never migrate or seed. Depends on Neon, OpenRouter and Vercel.
 
 ### Environment variables
 
-Copy [.env.example](.env.example) and fill values locally; it contains no secret values. Do not commit `.env` or `.env.release`.
+Copy [.env.example](.env.example) to `.env`; never commit `.env` or `.env.release`.
 
-| Variable | Requirement | Purpose |
+| Variable | Placeholder example | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | Required for data-backed routes | Pooled Neon PostgreSQL connection used by the application runtime. |
-| `DIRECT_URL` | Required for Prisma CLI, seed, and connection check | Direct Neon connection to the same database. Keep it on the operator machine for release commands. |
-| `LLM_PROVIDER` | Required for Genie | Set to `openrouter`; this is the supported provider. |
-| `LLM_BASE_URL` | Optional for Genie | Defaults to `https://openrouter.ai/api/v1`. |
-| `LLM_API_KEY` | Required for Genie | Private server-side OpenRouter API key. |
-| `LLM_MODEL` | Required for Genie | OpenRouter model ID. The primary checkpoint records `nvidia/nemotron-3.5-super-vl:free`. |
-| `MCP_SERVER_URL` | Required for Genie | Trusted server-side `/mcp` URL. Use `http://127.0.0.1:3000/mcp` locally or the HTTPS live endpoint in production. |
-| `ORDER_SIMULATION_SPEED` | Optional | New order lifecycle speed; `1` is real-time simulation, `10` is a faster demo. |
-| `BASE_URL` | Optional for smoke/eval scripts | Target origin when running scripts; a live eval defaults to the production URL if unset. |
-| `MCP_SMOKE_TOKEN`, `MCP_SMOKE_TIMEOUT_MS` | Optional for MCP smoke script | Existing bearer credential and connection timeout for that script. |
+| `DATABASE_URL` | `<pooled-development-neon-url>` | Pooled runtime (development) |
+| `DIRECT_URL` | `<direct-development-neon-url>` | Direct Prisma/seed/checks |
+| `LLM_PROVIDER` | `openrouter` | Genie provider |
+| `LLM_API_KEY` | `<openrouter-api-key>` | Server-side API key |
+| `LLM_MODEL` | `nvidia/nemotron-3.5-super-vl:free` | Genie model |
+| `MCP_SERVER_URL` | `http://127.0.0.1:3000/mcp` | Server-side MCP URL for Genie; HTTPS live endpoint in production |
 
-### Public demo accounts
+### Demo accounts
 
-The explicit demo seed creates these **shared, fictional** accounts. They are for testing only; any visitor can change their carts and profiles. Use a private registration for your own work.
+`npm run db:seed:demo` creates shared fictional test accounts on a development database. Any visitor can change them.
 
-| Email | Public demo password | Starting profile |
+| Email | Password | Starting profile |
 | --- | --- | --- |
 | `aarav@twiggy.test` | `Demo-Masala-300` | Bengaluru, vegetarian, peanut excluded, Rs. 300 |
 | `meera@twiggy.test` | `Demo-Millet-500` | Pune, Jain, dairy excluded, Rs. 500 |
 
-The accounts are created only when the [demo seed](scripts/seed-demo.ts) is explicitly run on a target database.
+## 9. Verification and Evaluation
 
-## Testing and evaluation
+### Automated checks
 
-On 26 December 2026, **358/358 application tests** and **27/27 official-data checks** passed. The full `npm run typecheck` (route generation and TypeScript), lint, and production build also passed. These 385 automated checks cover commerce, ownership, MCP, Genie, evaluation logic, and catalogue integrity. Live model performance is measured separately.
+Verified 27 December 2026:
 
-On 27 December 2026 the interface restyling described in the [AI log](docs/AI_LOG.md) was re-checked on the completed tree: `npm run typecheck`, `npm run lint`, `npm run build`, and `npm test` all passed. The suite total is unchanged at 358. The styling work altered no test-covered behavior, and the one type and React lint error it introduced in the checkout preview countdown was fixed before this run.
+| Check | Result |
+| --- | --- |
+| App tests (`npm test`) | 358/358 passed |
+| Data checks (`npm run test:data`) | 27/27 passed |
+| Total automated checks | **385/385 passed** |
+| Typecheck (`npm run typecheck`) | Passed |
+| Lint (`npm run lint`) | Passed |
+| Production build (`npm run build`) | Passed |
 
-The [provisional evaluation report](docs/EVALUATION.md) lists the outcomes for the fixed primary set (IDs 1–25 of 40 supplied intents) and a separate recovery of two blocked cases. The primary denominator stays at 25.
+Reproduce offline:
+
+```bash
+npm test
+npm run test:data
+npm run typecheck
+npm run lint
+npm run build
+```
+
+### Live AI evaluation
 
 | Run | Attempted | Passed | Failed | Blocked | Success |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Primary fixed-25 | 25 | 13 | 6 | 6 | **52% official** |
-| Separate recovery (IDs 9 and 10) | 2 | 2 | 0 | 0 | 100% of recovery attempts |
-| Supplementary view of original 25 after recovery | 25 | 15 | 6 | 4 unresolved | 60% recovery-adjusted |
+| Primary fixed-25 | 25 | 13 | 6 | 6 | **52%** |
+| Recovery (IDs 9–10) | 2 | 2 | 0 | 0 | 100% (recovery) |
+| Recovery-adjusted view | 25 | 15 | 6 | 4 unresolved | **60%** |
 
-The primary run averaged **1.24 tool calls** and **27.8 seconds** per attempted intent. Its reported cost was **$0**, but usage data covered only **13 of 25** cases, so usage accounting is incomplete. Five guardrail-checked intents failed validation for missing evidence; **no confirmed safety violation was observed**. That observation does not establish full safety compliance. Recovery leaves intents **11, 12, 13, and 21** unresolved.
+Primary stays 13/25; the adjusted view adds two recovered cases and leaves four blocked (11, 12, 13, 21). Average: **1.24 tool calls**, **27.8 seconds** per intent; usage present for **13 of 25** cases. Five guardrail-checked intents failed for missing evidence; **no confirmed safety violation was observed**, not proof of full compliance. See [docs/EVALUATION.md](docs/EVALUATION.md).
 
-See the [primary results](docs/EVALUATION.md#8-complete-25-intent-results-table), [recovery results](docs/EVALUATION.md#13-recovery-results), and [reproduction instructions](docs/EVALUATION.md#21-reproduction-commands). Three of the 13 primary passes met their validators but reached the chat step limit before completion. The report includes source hashes. Raw runs and screenshots are kept locally.
+## 10. Honest Disclosures
 
-## Known limits
+- **Simulated commerce.** Orders, delivery and cancellation are simulated; no payment or courier.
+- **Declared allergens only.** Checks use declared tags; cross-contamination is not ruled out.
+- **Model availability.** Free-tier limits blocked five primary intents; one timed out.
+- **Execution limits.** Requests have bounded calls, steps and deadlines; three primary passes ended with `CHAT_STEP_LIMIT`. Rate guards are process-local.
+- **Usage accounting.** Usage was missing for 12 of 25 primary cases; `summary.json` reports $0 while `report.md` shows "API cost: unavailable" (writer defect).
+- **Reload behavior.** Visible chat and chat-only constraints reset on reload; cart persists.
+- **Dependency advisory.** Two high-severity `mysql2` entries remain ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). Prisma 7.10.1 pulls `mysql2@3.24.4`; the app runs Neon PostgreSQL with no MySQL runtime path. Unpatched.
+- **Unverified hosted flows.** Hosted cancellation success, approval replay, high-value double approval and the deployed commit remain unverified; late cancellation refusal was verified.
+- **Blocked cases.** Intents 11, 12, 13 and 21 remain unresolved.
 
-- **Unresolved dependency advisory.** `npm audit --omit=dev` reported two high-severity entries for one [mysql2 SQL injection advisory](https://github.com/advisories/GHSA-f763-mv98-7rv9). Prisma 7.10.1 brings in `mysql2@3.24.4`. The application uses only PostgreSQL through the Neon adapter. No MySQL runtime path was found. The dependency remains unpatched. See the [dependency review](ARCHITECTURE.md#dependency-review).
-- Free-model rate limits blocked five primary intents; one more timed out. Repeated searches can exhaust chat steps, and the request has a deadline.
-- Some validator failures may be false negatives when replies lack machine-readable completion or clarification evidence. Missing evidence is still counted as a failure.
-- Allergen rules use **declared tags**. Missing or undeclared cross-contamination information cannot support an absence claim.
-- Orders, delivery status, and cancellation are simulated. Hosted successful cancellation and hosted approval replay were not shown in the 26 December workflow.
-- The visible Genie transcript and chat-only constraints reset after reload; the cart and its stored constraints persist.
-- Approval rate limiting is per process rather than distributed.
+Implemented: Sections 2, 4, 6. Verified: offline checks, hosted walkthrough, fixed-25. Next: recovery, hosted replay/cancellation, usage capture, Prisma review.
 
-## Documentation and AI use
+## 11. Documentation References
 
-- [Architecture and data model](ARCHITECTURE.md)
-- [Original challenge brief and contract](docs/BRIEF.md) · The [organizer’s rules](https://acciojob.com/aiopen/rules) give the submission cutoff as **26 December 2026, 11:59 PM IST**, one day earlier than the transcribed brief.
-- [Historical execution checklist](docs/EXECUTION.md)
-- [AI use and verification log](docs/AI_LOG.md)
-- [Provisional evaluation report](docs/EVALUATION.md)
+| Document | Description |
+| --- | --- |
+| [README.md](README.md) | Product overview, setup and results. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Diagrams, data model and security. |
+| [docs/EVALUATION.md](docs/EVALUATION.md) | Methodology, results, metrics and limits. |
+| [docs/AI_LOG.md](docs/AI_LOG.md) | AI assistance, decisions and verification. |
+| [docs/BRIEF.md](docs/BRIEF.md) | Original challenge brief. |
+| [docs/EXECUTION.md](docs/EXECUTION.md) | Historical checklist and checkpoints. |
 
-Codex, Freebuff, and Antigravity assisted with planning, implementation, tests, debugging, and documentation. v0 generated the initial discovery redesign. Saksham reviewed the work and controlled deployment and transaction approvals. The [AI log](docs/AI_LOG.md) distinguishes development assistance from Genie's runtime OpenRouter calls and records which checks were automated or performed by the owner.
+### AI use
 
-The interface was then restyled in five visual-only phases on 26–27 December 2026: design tokens and typography, the hero and discovery surfaces, Genie chat, the cart, checkout, and orders drawers, and finally the account dialog with a contrast and narrow-screen pass. The colour tokens were kept, and no API route, MCP tool, guardrail, confirmation-ID rule, expiry timer, or component handler changed. Each phase, its display-only additions, and the checks that followed are recorded in the [styling review entries](docs/AI_LOG.md#26-december-2026--styling-review--phases-15) of that log.
+Codex, Freebuff, Antigravity and v0 assisted with implementation, tests and docs; Saksham Ganesh Joshi reviewed the work and controlled commits, deployment and simulated approvals. See [docs/AI_LOG.md](docs/AI_LOG.md).
