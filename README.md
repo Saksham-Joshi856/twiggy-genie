@@ -10,6 +10,10 @@ Developer: **Saksham Ganesh Joshi** | Event: **India AI Open Challenge 2026** | 
 ![Offline checks 401/401 passed](https://img.shields.io/badge/offline%20checks-401%2F401%20passed-32865a)
 ![MCP 8 tools](https://img.shields.io/badge/MCP-8%20tools-e87916)
 
+Twiggy Genie is an AI-powered food ordering platform that lets users discover meals and manage orders through natural language and external AI assistants via MCP.
+Built with Next.js, TypeScript, Prisma and Neon PostgreSQL, it combines real-time AI streaming with structured commerce tools and personalised dietary preferences.
+Deterministic guardrails, explicit user approval, high-value second confirmation and replay protection enable safe, user-controlled simulated food ordering.
+
 ## 1. Executive Summary
 
 Twiggy Genie is an MCP-powered conversational food commerce platform. Customers describe what they want in natural language, while compatible external AI clients can call the same commerce tools through a remote MCP endpoint.
