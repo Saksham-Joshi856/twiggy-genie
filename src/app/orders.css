@@ -3,21 +3,6 @@
 .orders h2:focus { outline: none; }
 .orders .cart-top button { flex-shrink: 0; }
 
-.orders-open {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 5px;
-  border-radius: var(--radius-control);
-  padding: 0 9px;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
-}
-.orders-open:hover { background: var(--color-surface-soft); color: var(--color-foreground); text-decoration: none; }
-
 .order-card {
   display: grid;
   width: 100%;
@@ -171,16 +156,3 @@
 }
 .order-confirm:hover:not(:disabled) { background: var(--color-danger-deep); }
 .order-keep:disabled, .order-confirm:disabled { opacity: .5; cursor: default; }
-
-@media (max-width: 1080px) {
-  .site-header:has(.orders-open) .main-nav { display: none; }
-}
-@media (max-width: 620px) {
-  .site-header .account-tools .location-pill { display: none; }
-  .orders-open { width: 38px; justify-content: center; }
-  .orders-open span { display: none; }
-}
-@media (max-width: 390px) {
-  .site-header:has(.orders-open) .brand-mark { display: none; }
-  .site-header .account-tools:has(.orders-open) { gap: 5px; }
-}

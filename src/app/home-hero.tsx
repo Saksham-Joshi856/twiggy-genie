@@ -1,57 +1,48 @@
 import Image from "next/image";
-import Link from "next/link";
+import { HeroPrompt } from "./hero-prompt";
 import { Icon } from "./symbols";
+import styles from "./home.module.css";
 
-const capabilities = [
-  { title: "Dietary filters", detail: "Choose a food preference", icon: "check" as const },
-  { title: "Allergen exclusions", detail: "Filter declared catalogue tags", icon: "sliders" as const },
-  { title: "Budget & delivery", detail: "Set your price and time limits", icon: "clock" as const },
-];
+const assurances = [
+  { title: "Dietary checks", detail: "Diet & declared allergens", icon: "leaf" },
+  { title: "Budget controls", detail: "Your spending limits", icon: "wallet" },
+  { title: "Delivery estimates", detail: "Prep time & travel", icon: "clock" },
+  { title: "Human approval", detail: "You confirm every order", icon: "shield" }
+] as const;
 
 export function HomeHero() {
   return (
-    <>
-      <section className="hero wrap" id="top" aria-labelledby="hero-title">
-        <div className="hero-copy">
-          <h1 id="hero-title" className="font-serif text-pretty">Good food, matched to <span>what matters.</span></h1>
-          <p className="hero-description">
-            Find a dish that fits your taste, dietary preference, allergen exclusions, budget and estimated delivery time.
-          </p>
-          <div className="hero-actions">
-            <Link className="button-primary" href="#dish-discovery">Find your next meal <span aria-hidden="true">↗</span></Link>
-            <Link className="button-secondary" href="#how-it-works">See how it works</Link>
-          </div>
-          <div className="hero-proof" aria-label="Search filters available">
-            <span className="proof-mark"><Icon name="check" size={15} /></span>
-            <p><strong>Real catalogue results</strong><span>Filters are checked against listed menu data</span></p>
-          </div>
+    <div className={styles.landing} id="top">
+      <section className={styles.hero} aria-labelledby="hero-title">
+        <div className={styles.copy}>
+          <h1 id="hero-title">Good food starts<br /> with a <span>wish.
+            <svg aria-hidden="true" viewBox="0 0 200 18" fill="currentColor">
+              <path d="M2 14C40 0 149-5 198 10c3 1 2 4-2 3C139 5 67 8 5 18c-4 1-7-2-3-4Z" />
+            </svg>
+          </span></h1>
+          <p>Tell Genie what you&apos;re craving. Discover meals that match your taste, diet, budget and delivery time.</p>
+          <HeroPrompt />
         </div>
-
-        <figure className="hero-plate">
-          <div className="hero-plate-media">
-            <Image
-              src="/hero-meal.png"
-              alt="Golden masala dosa with coconut chutney and sambar served on a banana leaf"
-              fill
-              priority
-              sizes="(max-width: 760px) 88vw, 46vw"
-            />
-          </div>
-          <figcaption className="hero-plate-caption">
-            <span>Masala dosa, coconut chutney, sambar</span>
-            <span>On a banana leaf</span>
-          </figcaption>
-        </figure>
+        <div className={styles.art} aria-hidden="true">
+          <span className={styles.orbit} />
+          <span className={styles.glint} />
+          <span className={styles.glint} />
+          <span className={styles.glint} />
+          <Image src="/images/genie/genie-hero.webp" alt="" width={1225} height={1284}
+            sizes="(max-width: 719px) 64vw, (max-width: 1299px) 37vw, 480px"
+            loading="eager" fetchPriority="high" />
+        </div>
       </section>
-
-      <section className="capabilities wrap" id="how-it-works" aria-label="How dish discovery works">
-        {capabilities.map((item) => (
-          <article className="capability" key={item.title}>
-            <span className="capability-icon"><Icon name={item.icon} size={18} /></span>
-            <div><h2>{item.title}</h2><p>{item.detail}</p></div>
-          </article>
-        ))}
+      <section id="how-it-works" aria-label="How Twiggy Genie works">
+        <ul className={styles.assurances}>
+          {assurances.map(item => (
+            <li key={item.title}>
+              <span className={styles.icon}><Icon name={item.icon} size={24} /></span>
+              <div><h2>{item.title}</h2><p>{item.detail}</p></div>
+            </li>
+          ))}
+        </ul>
       </section>
-    </>
+    </div>
   );
 }

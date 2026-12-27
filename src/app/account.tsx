@@ -6,7 +6,9 @@ import {
 } from "../commerce/preferences";
 
 import { PersonalTokens } from "./personal-tokens";
+import { usePromptDraft } from "./prompt-provider";
 
+type SignInContinuation = (viewKey: string) => void;
 type Account = {
   user: (Viewer & { viewKey: string; publicDemo?: boolean }) | null;
   expired: boolean;
@@ -15,9 +17,17 @@ type Account = {
   changeCity: (city: City) => void;
   ready: boolean;
   open: () => void;
+  signIn: (onSuccess: SignInContinuation) => void;
 };
 
 const AccountContext = createContext<Account | null>(null);
+const GuestCityContext = createContext<[City, (city: City) => void] | null>(null);
+
+// Only the guest's selection follows navigation. Each route still verifies its own session.
+export function GuestCityProvider({ children }: { children: ReactNode }) {
+  const selection = useState<City>("Bengaluru");
+  return <GuestCityContext.Provider value={selection}>{children}</GuestCityContext.Provider>;
+}
 
 export function useAccount() {
   const state = useContext(AccountContext);
@@ -30,18 +40,22 @@ const titles = { login: "Sign in", signup: "Create account", profile: "Your prof
 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const afterSignIn = useRef<SignInContinuation | null>(null);
+  const draft = usePromptDraft();
   const profileRead = useRef<AbortController | null>(null);
   const [readState, setReadState] = useState<"ready" | "loading" | "failed">("ready");
   const [user, setUser] = useState<Account["user"]>(null);
   const [expired, setExpired] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
-  const [guestCity, setGuestCity] = useState<City>("Bengaluru");
+  const selection = useContext(GuestCityContext);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>("login");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
   const expire = useCallback(() => {
+    draft.clear();
+    afterSignIn.current = null;
     profileRead.current?.abort();
     setReadState("ready");
     setExpired(true);
@@ -49,7 +63,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setMode("login");
     setMessage("Your session changed. Please sign in again.");
-  }, []);
+  }, [draft]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -66,8 +80,16 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [expire]);
 
+  if (!selection) throw new Error("Missing guest city provider");
+  const [guestCity, setGuestCity] = selection;
   const profile = user?.profile;
   const city = profile?.city ?? guestCity;
+  function signIn(onSuccess: SignInContinuation) {
+    if (user || !ready || busy || dialog.current?.open) return;
+    afterSignIn.current = onSuccess;
+    void open();
+  }
+
   async function open() {
     setMode(user ? "profile" : "login");
     setMessage("");
@@ -114,6 +136,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       }
       setExpired(false);
       setUser(data.user);
+      if (action !== "profile") draft.clear();
+      const resume = afterSignIn.current;
+      afterSignIn.current = null;
+      if ((action === "login" || action === "signup") && dialog.current?.open && data.user?.viewKey) {
+        resume?.(data.user.viewKey);
+      }
       dialog.current?.close();
     } catch {
       setMessage("Could not reach Twiggy. Please retry.");
@@ -132,10 +160,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AccountContext.Provider value={{ user, city, changeCity: setGuestCity, ready, open, expired, expire }}>
+    <AccountContext.Provider value={{ user, city, changeCity: setGuestCity, ready, open, signIn, expired, expire }}>
       {children}
       <dialog ref={dialog} className="account-dialog" aria-labelledby="account-title"
         onClose={() => {
+          afterSignIn.current = null;
           profileRead.current?.abort();
           setReadState("ready");
           setTokensOpen(false);

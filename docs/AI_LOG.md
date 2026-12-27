@@ -1560,3 +1560,30 @@ Saksham ran the checks on the five styling phases. The 358 automated checks pass
 - **Unchanged.** The expiry `setTimeout` that actually flips `expired`, the approval request bodies, confirmation IDs, idempotency keys, the two-approval rule above ₹2,000, the abort controller and every handler are untouched. Only display state moved.
 
 Verification after the correction. In the assistant session `npm run typecheck` generated route types with no TypeScript errors and `npm run lint` reported no findings; `npm run build` and `npm test` produced no terminal output in that session, so those two were left to Saksham. He re-ran both locally: **`npm run build` and `npm test` passed**. All four checks therefore pass on the corrected tree — `npm run typecheck`, `npm run lint`, `npm run build` and `npm test`. The build now clears the TypeScript step that failed on 27 December, and the suite passes unchanged at 358 tests; it does not import `checkout.tsx`, which is a client component, so the correction could not have altered a result.
+
+## 27 December 2026 · UI-1A · Shared design system, navigation and landing hero
+
+Saksham approved this phase on `redesign/ui-v2`. Codex inspected the local project and the installed Next.js guides. HEAD and local main both started at `3e4ce13140a8c290aa5cad564a4dbb4958fa2684`. There were no staged or unstaged tracked changes. The only untracked file was Saksham’s existing `public/images/genie/genie-hero.webp` (1225 × 1284, transparent WebP, 207,014 bytes). Its SHA-256 was unchanged after integration. It remains untracked and must accompany any future release. No new artwork or dependencies were added.
+
+| Files | Purpose |
+| --- | --- |
+| `src/app/layout.tsx`, `src/app/page.tsx` | Load Plus Jakarta Sans and Inter, apply the theme colour, mount the guest city and draft providers and inherit heading styles. |
+| `src/app/globals.css` | Define the shared palette, typography, spacing, radii, shadows, breakpoints and focus indicators. Consolidate header rules and contain narrow filter grids. |
+| `src/app/site-header.tsx`, `src/app/symbols.tsx` | Expose city selection, discovery, Genie, orders, cart and account controls with inline SVG icons. The brand links home. |
+| `src/app/cart.css`, `src/app/orders.css` | Use the shared heading font for receipts and remove competing navigation styles. |
+| `src/app/home-hero.tsx`, `src/app/home.module.css` | Compose the hero and four trust indicators. Reserve the original mascot aspect ratio and respect reduced motion. |
+| `src/app/hero-prompt.tsx`, `src/app/prompt-provider.tsx`, `src/app/prompt-draft.ts` | Supply four editable suggestions and a single-use, in-memory transfer bound to the signed-in view. |
+| `src/app/account.tsx` | Retain guest city during navigation, resume a requested sign-in and discard abandoned or expired transfers. |
+| `src/app/genie/genie-chat.tsx`, `src/app/genie/genie.css`, `src/genie/client.ts` | Prefill and focus the composer after session verification, guard repeated sends, echo the existing X-Twiggy-View marker on send and apply the shared font, focus and action colours. |
+| `test/prompt-draft.test.ts`, `test/genie-frontend.test.ts` | Cover one-time consumption, isolation, clearing, duplicate attempts and a rejected send after a session switch. |
+| `README.md`, `docs/AI_LOG.md` | Separate branch-specific AI work and local evidence from the submitted evaluation record. |
+
+**Automated checks by Codex.** Baseline `npm test` passed 358/358 and `npm run test:data` passed 27/27. With UI-1A these passed 363/363 and 27/27. Typecheck, lint, production build and Git whitespace checks passed. The initial type generation was denied access to generated `next-env.d.ts` and the initial build could not fetch Plus Jakarta Sans in the sandbox. Both passed with normal permissions. An unescaped apostrophe found by ESLint was corrected. Git reported Windows line-ending warnings.
+
+**Local browser checks by Codex.** Chromium used isolated sessions with intercepted account, cart, order and chat requests. Catalogue requests ran through the existing handler against the local dataset. Before and after images were captured at 1440, 1024, 768 and 390 px outside the repository. The original 390 px viewport had 57 px of document overflow. The redesigned page had none at the four target widths. Additional checks caught header crowding, a cart count touching Profile and a guest city resetting across routes. These were corrected and retested. Delaying the mascot revealed subpixel movement from image resizing. Explicit CSS aspect ratio and contain sizing kept the measured positions unchanged. Keyboard focus and reduced motion were checked.
+
+Guest sign-in and registration, a failed login followed by retry, dismissal, direct signed-in navigation, editing, repeated submits, browser Back, reload, expiry and session mismatch were exercised with fixtures. No handoff sent a chat request. An explicit edited send produced one intercepted request. Expected 401s were limited to intentional rejection scenarios. Discovery filtering, reset and access to profile, orders and cart were checked.
+
+**Review status.** Saksham’s review of the implementation is pending. Real credentials, hosted workflows, live model calls, orders, other browser engines and assistive technology were not tested in this phase. No server contract, database, evaluation, deployment or historical evidence changes. No staging, commit, push or deployment.
+
+Suggested commit message — `feat(ui): introduce Twiggy Genie design system and AI-first landing hero`

@@ -14,7 +14,7 @@ export default function Home() {
           <section className="discovery-section" id="dish-discovery" aria-labelledby="discovery-title">
             <div className="wrap">
               <div className="section-heading">
-                <h2 id="discovery-title" className="font-serif text-balance">Find something worth sitting down for.</h2>
+                <h2 id="discovery-title" className="text-balance">Find something worth sitting down for.</h2>
                 <p>Choose your city and the filters that matter to you.</p>
               </div>
               <DishSearch />

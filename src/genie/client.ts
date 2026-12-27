@@ -47,6 +47,7 @@ export function chatHttpError(status: number, data: unknown): ChatHttpError {
 
 export async function streamChatMessage(input: {
   message: string;
+  viewKey?: string;
   conversationId: string | null;
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
@@ -59,6 +60,7 @@ export async function streamChatMessage(input: {
       method: "POST",
       headers: {
         "Accept": "text/event-stream",
+        ...(input.viewKey && { "X-Twiggy-View": input.viewKey }),
         "Content-Type": "application/json"
       },
       body: JSON.stringify(input.conversationId

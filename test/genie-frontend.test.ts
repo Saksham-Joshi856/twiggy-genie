@@ -216,6 +216,26 @@ test("genie auth: chat submit requires a current signed-in session and bounded t
   assert.deepEqual(conversationRequestBody("Follow up", CONV_ID), { message: "Follow up", conversationId: CONV_ID });
 });
 
+test("genie stream: an explicit send binds the displayed session and never replays after a switch", async () => {
+  let calls = 0;
+  const outcome = await streamChatMessage({
+    message: "Edited vegetarian lunch",
+    viewKey: "current-session",
+    conversationId: null,
+    signal: new AbortController().signal,
+    fetchImpl: async (_, init) => {
+      calls++;
+      assert.equal(new Headers(init?.headers).get("X-Twiggy-View"), "current-session");
+      assert.deepEqual(JSON.parse(String(init?.body)), { message: "Edited vegetarian lunch" });
+      return Response.json({ error: { code: "INVALID_SESSION" } }, { status: 401 });
+    },
+    onEvent: () => assert.fail("no events for a replaced session")
+  });
+  assert.equal(calls, 1);
+  assert.equal(outcome.kind, "http-error");
+  assert.equal(outcome.error.status, 401);
+});
+
 test("genie stream: submits one POST with SSE accept and never auto-replays a rate limit", async () => {
   const requests: { input: RequestInfo | URL; init?: RequestInit }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {

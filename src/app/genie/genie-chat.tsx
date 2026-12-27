@@ -5,6 +5,7 @@ import { allergenLabels, dietLabels } from "../../commerce/preferences";
 import type { ApprovalResult } from "../../commerce/approvals";
 import {
   CART_POLL_INTERVAL_MS,
+  MAX_CHAT_MESSAGE_CHARS,
   applyChatEvent,
   beginCancellation,
   beginCancellationApprove,
@@ -52,6 +53,7 @@ import {
   type EffectiveConstraints
 } from "../../genie/display";
 import { useAccount } from "../account";
+import { usePromptDraft } from "../prompt-provider";
 import { useCart } from "../cart";
 import { useOrders } from "../orders";
 import { Icon } from "../symbols";
@@ -62,8 +64,6 @@ const STARTERS = [
   "Show Jain food without allergens such as peanuts.",
   "Find lunch for two within 30 minutes."
 ];
-
-const MAX_LENGTH = 2000;
 
 function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -97,6 +97,20 @@ function GenieSession({ ready }: { ready: boolean }) {
 
   const streaming = state.turns.at(-1)?.status === "streaming";
   const signedIn = !!user && !expired;
+  const draft = usePromptDraft();
+  const viewKey = user?.viewKey;
+
+  // Wait for this route's session check. A draft only fills the editable composer.
+  useEffect(() => {
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => {
+      const text = draft.consume(viewKey);
+      if (!text) return;
+      setInput(text);
+      composerRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, viewKey, draft]);
 
   // Abort an in-flight chat stream when navigating away or changing accounts.
   useEffect(() => {
@@ -129,7 +143,7 @@ function GenieSession({ ready }: { ready: boolean }) {
 
   async function sendText(raw: string) {
     const text = raw.trim();
-    if (!canSubmitChat({ signedIn, expired, streaming, text })) return;
+    if (abortRef.current || !canSubmitChat({ signedIn, expired, streaming, text })) return;
     const turnId = newId();
     const conversationId = state.conversationId;
     setState(prev => beginTurn(prev, text, turnId));
@@ -141,6 +155,7 @@ function GenieSession({ ready }: { ready: boolean }) {
     try {
       const outcome = await streamChatMessage({
         message: text,
+        viewKey,
         conversationId,
         signal: controller.signal,
         onEvent: event => {
@@ -296,7 +311,7 @@ function GenieSession({ ready }: { ready: boolean }) {
   function onComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void sendText(input);
+      if (!event.repeat) void sendText(input);
     }
   }
 
@@ -387,7 +402,7 @@ function GenieSession({ ready }: { ready: boolean }) {
                 name="message"
                 ref={composerRef}
                 rows={2}
-                maxLength={MAX_LENGTH}
+                maxLength={MAX_CHAT_MESSAGE_CHARS}
                 value={input}
                 placeholder="Ask Genie for dishes, a cart update or an order preview…"
                 aria-describedby="genie-hint"

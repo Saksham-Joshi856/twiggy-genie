@@ -10,7 +10,7 @@
 }
 .genie-hero h1 {
   margin: 0;
-  font-family: var(--font-poppins), sans-serif;
+  font-family: var(--heading-font);
   font-size: clamp(30px, 3.6vw, 42px);
   font-weight: 600;
   letter-spacing: var(--tracking-heading);
@@ -200,7 +200,7 @@
   list-style: none;
 }
 .genie-step-head::-webkit-details-marker { display: none; }
-.genie-step-head:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.genie-step-head:focus-visible { outline: var(--focus-ring); outline-offset: -3px; }
 .genie-step-state { display: grid; width: 15px; height: 15px; place-items: center; color: var(--color-accent); font-size: 12px; font-weight: 700; }
 .genie-tool.completed .genie-step-state { color: var(--color-success); }
 .genie-tool.failed .genie-step-state { color: var(--color-danger); }
@@ -259,7 +259,7 @@
 .genie-dish-name {
   margin: 0;
   color: var(--color-foreground);
-  font-family: var(--font-poppins), sans-serif;
+  font-family: var(--heading-font);
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: var(--tracking-heading);
@@ -393,7 +393,7 @@
   font-size: 14px;
   line-height: 1.45;
 }
-.genie-composer textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.genie-composer textarea:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .genie-composer-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .genie-hint { color: var(--color-muted); font-size: 10.5px; }
 .genie-send, .genie-stop {
@@ -408,8 +408,8 @@
   cursor: pointer;
   transition: background 140ms ease;
 }
-.genie-send { background: var(--color-accent-deep); }
-.genie-send:hover:not(:disabled) { background: var(--color-accent-deep-hover); }
+.genie-send { background: var(--color-genie); }
+.genie-send:hover:not(:disabled) { background: var(--color-genie-hover); }
 .genie-stop { background: transparent; border-color: var(--color-line); color: var(--color-foreground); }
 .genie-stop:hover { border-color: var(--color-accent); background: var(--color-surface-soft); }
 .genie-composer-note, .genie-signin {

@@ -272,7 +272,7 @@ body:has(.cart-drawer[open]) { overflow: hidden; }
 }
 .checkout-receipt strong {
   color: var(--color-success);
-  font-family: var(--font-poppins), sans-serif;
+  font-family: var(--heading-font);
   font-size: 17px;
   font-weight: 600;
   letter-spacing: var(--tracking-heading);
